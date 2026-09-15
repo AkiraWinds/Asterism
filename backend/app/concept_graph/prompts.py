@@ -138,12 +138,7 @@ def build_dedup_prompt(
         neighbor_lines.append(f"- {n['id']}: {n['term']} — {n['definition']}")
         for annotation in neighbor_annotations.get(n["id"], []):
             neighbor_lines.append(_format_annotation_line(annotation))
-
-    # Build the main instruction text. Include mention of prior annotations only
-    # if any annotations are actually present in the neighbors.
-    has_annotations = any(neighbor_annotations.get(n["id"]) for n in neighbors)
-
-    base_instruction = (
+    parts = [
         "You are deduplicating concept nodes in a personal knowledge graph. "
         "Compare the candidate concept below against each existing neighbor and "
         "judge whether it is the same concept, related-but-distinct, or genuinely new. "
@@ -151,25 +146,12 @@ def build_dedup_prompt(
         "neighbor (e.g. 'same idea as X but more specific'), that note's assertion "
         "should override an otherwise-ambiguous embedding similarity score and count "
         "as high confidence — do not downgrade confidence just because the definitions "
-        "alone look different. "
-    )
-
-    if has_annotations:
-        base_instruction += (
-            "A neighbor may also carry a prior human annotation from an "
-            "earlier review-queue decision (indented line beneath it) — "
-            "weigh a directly relevant one the same way, as an override signal rather than mere "
-            "context. "
-        )
-
-    base_instruction += (
-        "For every neighbor, also classify the relationship between "
+        "alone look different. A neighbor may also carry a prior human annotation from an "
+        "earlier review-queue decision (shown as an annotated line beneath it) — "
+        "weigh a directly relevant one the same way, as an override signal rather than mere "
+        "context. For every neighbor, also classify the relationship between "
         "the candidate and that neighbor from their definitions (and the note, when "
-        "present): contradicts, extends, related_to, or none."
-    )
-
-    parts = [
-        base_instruction,
+        "present): contradicts, extends, related_to, or none.",
         f"## Candidate concept\n\n{candidate_term}: {candidate_definition}",
     ]
     if candidate_note:
