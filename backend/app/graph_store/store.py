@@ -291,6 +291,26 @@ def repoint_concept_highlights(db_path: Path, old_concept_id: str, new_concept_i
         conn.commit()
 
 
+def repoint_concept_annotations(db_path: Path, old_concept_id: str, new_concept_id: str) -> None:
+    """Retarget old_concept_id's annotation rows to new_concept_id — called
+    alongside repoint_concept_highlights when a review-queue merge deletes
+    old_concept_id, so a human's annotation doesn't outlive the concept it was
+    attached to. Without this, an annotation on a later-merged candidate
+    becomes permanently invisible: list_concept_annotations only ever queries
+    by concept_id, so a row still pointing at a deleted id is never surfaced
+    in the frontend panel, never fed into future dedup prompts, and not even
+    reachable via DELETE /graph/annotations/{id} (the UI can't list it to get
+    an id to delete) — see whole-branch review Finding 1. Unlike
+    repoint_concept_highlights, no OR IGNORE is needed: concept_annotations
+    has no unique index for a plain UPDATE to collide with."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE concept_annotations SET concept_id = ? WHERE concept_id = ?",
+            (new_concept_id, old_concept_id),
+        )
+        conn.commit()
+
+
 def repoint_edges(db_path: Path, old_concept_id: str, new_concept_id: str) -> None:
     """Retarget any edge endpoints pointing at old_concept_id, e.g. before
     deleting a concept merged into another — otherwise the deleted concept's

@@ -261,6 +261,11 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
           This concept doesn&apos;t have a wiki page yet — it needs at least {MIN_PROVENANCE_COUNT} linked sources
           (or to be marked golden) before one is generated.
         </p>
+        {/* A freshly-created, low-provenance concept is exactly the kind that
+            goes through the review queue and gets annotated, so its own notes
+            must be visible here too, not only once a wiki page exists —
+            self-hides via `return null` when there are zero annotations. */}
+        <ConceptAnnotationsPanel conceptId={node.id} />
       </div>
     );
   }

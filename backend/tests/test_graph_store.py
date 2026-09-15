@@ -30,6 +30,7 @@ from app.graph_store.store import (
     list_review_queue,
     list_watchlist_entries,
     nearest_neighbors,
+    repoint_concept_annotations,
     repoint_concept_highlights,
     repoint_edges,
     set_concept_golden,
@@ -495,3 +496,26 @@ def test_delete_concept_annotation_removes_row(tmp_path: Path):
     delete_concept_annotation(db_path, "ca_1")
 
     assert get_concept_annotation(db_path, "ca_1") is None
+
+
+def test_repoint_concept_annotations_moves_row_to_survivor(tmp_path: Path):
+    """A candidate concept's annotation must move with it when a review-queue
+    merge deletes the candidate — otherwise it becomes permanently invisible,
+    since list_concept_annotations only ever queries by concept_id (see
+    whole-branch review Finding 1)."""
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "LLM-as-judge", "def", [0.1], False, "2026-09-15T00:00:00Z")
+    insert_concept(db_path, "c_2", "Graders", "def", [0.2], False, "2026-09-15T00:00:01Z")
+    insert_concept_annotation(
+        db_path, "ca_1", "c_2", "LLM-as-judge",
+        "keep these separate, graders are broader than LLM-as-judge",
+        "keep_separate", "2026-09-15T00:00:02Z",
+    )
+
+    repoint_concept_annotations(db_path, "c_2", "c_1")
+
+    assert list_concept_annotations(db_path, "c_2") == []
+    survivor_annotations = list_concept_annotations(db_path, "c_1")
+    assert len(survivor_annotations) == 1
+    assert survivor_annotations[0]["id"] == "ca_1"
+    assert survivor_annotations[0]["concept_id"] == "c_1"

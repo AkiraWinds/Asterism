@@ -23,6 +23,7 @@ from app.graph_store.store import (
     insert_edge,
     list_concept_annotations,
     list_review_queue,
+    repoint_concept_annotations,
     repoint_concept_highlights,
     repoint_edges,
     update_concept_annotation,
@@ -76,18 +77,27 @@ def resolve_review_queue_endpoint(entry_id: str, payload: ReviewQueueResolveRequ
 
     # Fetched before either branch mutates the concepts table — the merge
     # branch deletes the candidate row below, so its term must be captured
-    # now or it's unrecoverable for the annotation write that follows.
+    # now or it's unrecoverable for the annotation write that follows. Either
+    # lookup can legitimately return None: a prior, unrelated merge may have
+    # already deleted the concept a still-pending queue entry references (see
+    # whole-branch review Finding 2). Fall back to the raw id string as the
+    # "term" in that case so the annotation write below never raises — an
+    # honest degradation (a raw id instead of a human term) rather than a
+    # 500 that leaves the queue entry stuck forever.
     candidate = get_concept(db_path, entry["candidate_concept_id"])
     existing = get_concept(db_path, entry["existing_concept_id"])
+    candidate_term = candidate["term"] if candidate else entry["candidate_concept_id"]
+    existing_term = existing["term"] if existing else entry["existing_concept_id"]
 
     if payload.action == "merge":
         repoint_concept_highlights(db_path, entry["candidate_concept_id"], entry["existing_concept_id"])
+        repoint_concept_annotations(db_path, entry["candidate_concept_id"], entry["existing_concept_id"])
         repoint_edges(db_path, entry["candidate_concept_id"], entry["existing_concept_id"])
         delete_concept(db_path, entry["candidate_concept_id"])
         if payload.comment:
             insert_concept_annotation(
                 db_path, f"ca_{uuid.uuid4().hex[:10]}", entry["existing_concept_id"],
-                candidate["term"], payload.comment, "merge", datetime.now(timezone.utc).isoformat(),
+                candidate_term, payload.comment, "merge", datetime.now(timezone.utc).isoformat(),
             )
     else:
         edge_id = f"e_{uuid.uuid4().hex[:10]}"
@@ -102,11 +112,11 @@ def resolve_review_queue_endpoint(entry_id: str, payload: ReviewQueueResolveRequ
             # future dedup comparison, not only if this exact pair recurs.
             insert_concept_annotation(
                 db_path, f"ca_{uuid.uuid4().hex[:10]}", entry["candidate_concept_id"],
-                existing["term"], payload.comment, "keep_separate", now,
+                existing_term, payload.comment, "keep_separate", now,
             )
             insert_concept_annotation(
                 db_path, f"ca_{uuid.uuid4().hex[:10]}", entry["existing_concept_id"],
-                candidate["term"], payload.comment, "keep_separate", now,
+                candidate_term, payload.comment, "keep_separate", now,
             )
 
     delete_review_queue_entry(db_path, entry_id)
