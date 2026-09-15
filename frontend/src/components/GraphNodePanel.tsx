@@ -11,6 +11,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ConceptAnnotationsPanel } from "@/components/ConceptAnnotationsPanel";
 import {
   GraphViewNode,
   SourcePreview,
@@ -318,6 +319,7 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
               </ul>
             </div>
           )}
+          {!activeAspect && <ConceptAnnotationsPanel conceptId={node.id} />}
         </>
       )}
     </div>
