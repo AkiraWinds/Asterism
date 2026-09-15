@@ -12,17 +12,29 @@ from fastapi import APIRouter, HTTPException
 from app.core.config import get_data_root
 from app.graph_store.store import (
     delete_concept,
+    delete_concept_annotation,
     delete_review_queue_entry,
+    get_concept,
+    get_concept_annotation,
     get_review_queue_entry,
     graph_db_path,
     init_db,
+    insert_concept_annotation,
     insert_edge,
+    list_concept_annotations,
     list_review_queue,
     repoint_concept_highlights,
     repoint_edges,
+    update_concept_annotation,
 )
 from app.graph_store.view import build_graph_response
-from app.schemas.graph import GraphResponse, ReviewQueueEntry, ReviewQueueResolveRequest
+from app.schemas.graph import (
+    ConceptAnnotation,
+    ConceptAnnotationUpdateRequest,
+    GraphResponse,
+    ReviewQueueEntry,
+    ReviewQueueResolveRequest,
+)
 
 router = APIRouter(prefix="/graph", tags=["graph"])
 
@@ -62,16 +74,64 @@ def resolve_review_queue_endpoint(entry_id: str, payload: ReviewQueueResolveRequ
     if entry is None:
         raise HTTPException(status_code=404, detail="Review queue entry not found")
 
+    # Fetched before either branch mutates the concepts table — the merge
+    # branch deletes the candidate row below, so its term must be captured
+    # now or it's unrecoverable for the annotation write that follows.
+    candidate = get_concept(db_path, entry["candidate_concept_id"])
+    existing = get_concept(db_path, entry["existing_concept_id"])
+
     if payload.action == "merge":
         repoint_concept_highlights(db_path, entry["candidate_concept_id"], entry["existing_concept_id"])
         repoint_edges(db_path, entry["candidate_concept_id"], entry["existing_concept_id"])
         delete_concept(db_path, entry["candidate_concept_id"])
+        if payload.comment:
+            insert_concept_annotation(
+                db_path, f"ca_{uuid.uuid4().hex[:10]}", entry["existing_concept_id"],
+                candidate["term"], payload.comment, "merge", datetime.now(timezone.utc).isoformat(),
+            )
     else:
         edge_id = f"e_{uuid.uuid4().hex[:10]}"
         insert_edge(
             db_path, edge_id, entry["candidate_concept_id"], entry["existing_concept_id"],
             entry["proposed_edge_type"], entry["llm_judgment"],
         )
+        if payload.comment:
+            now = datetime.now(timezone.utc).isoformat()
+            # Symmetric write — one row per side, both carrying the same comment
+            # — so the note resurfaces whenever *either* concept is a party to a
+            # future dedup comparison, not only if this exact pair recurs.
+            insert_concept_annotation(
+                db_path, f"ca_{uuid.uuid4().hex[:10]}", entry["candidate_concept_id"],
+                existing["term"], payload.comment, "keep_separate", now,
+            )
+            insert_concept_annotation(
+                db_path, f"ca_{uuid.uuid4().hex[:10]}", entry["existing_concept_id"],
+                candidate["term"], payload.comment, "keep_separate", now,
+            )
 
     delete_review_queue_entry(db_path, entry_id)
     return {"status": "resolved"}
+
+
+@router.get("/annotations/{concept_id}", response_model=list[ConceptAnnotation])
+def list_concept_annotations_endpoint(concept_id: str) -> list[ConceptAnnotation]:
+    db_path = _ensure_db()
+    return [ConceptAnnotation(**a) for a in list_concept_annotations(db_path, concept_id)]
+
+
+@router.patch("/annotations/{annotation_id}", response_model=ConceptAnnotation)
+def update_concept_annotation_endpoint(annotation_id: str, payload: ConceptAnnotationUpdateRequest) -> ConceptAnnotation:
+    db_path = _ensure_db()
+    if get_concept_annotation(db_path, annotation_id) is None:
+        raise HTTPException(status_code=404, detail="Annotation not found")
+    update_concept_annotation(db_path, annotation_id, payload.comment, datetime.now(timezone.utc).isoformat())
+    return ConceptAnnotation(**get_concept_annotation(db_path, annotation_id))
+
+
+@router.delete("/annotations/{annotation_id}")
+def delete_concept_annotation_endpoint(annotation_id: str):
+    db_path = _ensure_db()
+    if get_concept_annotation(db_path, annotation_id) is None:
+        raise HTTPException(status_code=404, detail="Annotation not found")
+    delete_concept_annotation(db_path, annotation_id)
+    return {"status": "deleted"}

@@ -5,12 +5,15 @@ from fastapi.testclient import TestClient
 
 from app.graph_store.store import (
     get_concept,
+    get_concept_annotation,
     graph_db_path,
     init_db,
     insert_concept,
+    insert_concept_annotation,
     insert_edge,
     insert_review_queue_entry,
     link_concept_highlight,
+    list_concept_annotations,
     list_edges,
     list_review_queue,
 )
@@ -197,3 +200,137 @@ def test_get_graph_includes_kind_field_on_concept_nodes(tmp_path: Path, monkeypa
 
     assert response.status_code == 200
     assert response.json()["nodes"][0]["kind"] == "concept"
+
+
+def test_resolve_merge_with_comment_writes_annotation_on_survivor(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "LLM-as-judge", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept(db_path, "c_2", "Graders", "def", [0.2], False, "2026-09-11T00:00:01Z")
+    insert_review_queue_entry(db_path, "rq_1", "c_2", "c_1", "same idea", "2026-09-11T00:00:02Z")
+
+    response = client.post(
+        "/graph/review-queue/rq_1/resolve",
+        json={"action": "merge", "comment": "yes same thing, Graders is just the older name"},
+    )
+
+    assert response.status_code == 200
+    annotations = list_concept_annotations(db_path, "c_1")
+    assert len(annotations) == 1
+    assert annotations[0]["related_term"] == "Graders"
+    assert annotations[0]["comment"] == "yes same thing, Graders is just the older name"
+    assert annotations[0]["decision"] == "merge"
+
+
+def test_resolve_merge_without_comment_writes_no_annotation(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "A", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept(db_path, "c_2", "B", "def", [0.2], False, "2026-09-11T00:00:01Z")
+    insert_review_queue_entry(db_path, "rq_1", "c_2", "c_1", "same idea", "2026-09-11T00:00:02Z")
+
+    response = client.post("/graph/review-queue/rq_1/resolve", json={"action": "merge"})
+
+    assert response.status_code == 200
+    assert list_concept_annotations(db_path, "c_1") == []
+
+
+def test_resolve_keep_separate_with_comment_writes_symmetric_annotations(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "LLM-as-judge", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept(db_path, "c_2", "Graders", "def", [0.2], False, "2026-09-11T00:00:01Z")
+    insert_review_queue_entry(db_path, "rq_1", "c_2", "c_1", "related but distinct", "2026-09-11T00:00:02Z")
+
+    response = client.post(
+        "/graph/review-queue/rq_1/resolve",
+        json={"action": "keep_separate", "comment": "graders can be deterministic, not just LLM-as-judge"},
+    )
+
+    assert response.status_code == 200
+    candidate_annotations = list_concept_annotations(db_path, "c_2")
+    existing_annotations = list_concept_annotations(db_path, "c_1")
+    assert len(candidate_annotations) == 1
+    assert candidate_annotations[0]["related_term"] == "LLM-as-judge"
+    assert len(existing_annotations) == 1
+    assert existing_annotations[0]["related_term"] == "Graders"
+    assert candidate_annotations[0]["comment"] == existing_annotations[0]["comment"]
+    assert candidate_annotations[0]["decision"] == "keep_separate"
+
+
+def test_resolve_keep_separate_without_comment_writes_no_annotations(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "A", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept(db_path, "c_2", "B", "def", [0.2], False, "2026-09-11T00:00:01Z")
+    insert_review_queue_entry(db_path, "rq_1", "c_2", "c_1", "related but distinct", "2026-09-11T00:00:02Z")
+
+    response = client.post("/graph/review-queue/rq_1/resolve", json={"action": "keep_separate"})
+
+    assert response.status_code == 200
+    assert list_concept_annotations(db_path, "c_1") == []
+    assert list_concept_annotations(db_path, "c_2") == []
+
+
+def test_get_concept_annotations_endpoint_lists_by_concept(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "A", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(db_path, "ca_1", "c_1", "B", "some comment", "merge", "2026-09-11T00:00:01Z")
+
+    response = client.get("/graph/annotations/c_1")
+
+    assert response.status_code == 200
+    assert response.json()[0]["id"] == "ca_1"
+
+
+def test_patch_annotation_updates_comment(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "A", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(db_path, "ca_1", "c_1", "B", "original", "merge", "2026-09-11T00:00:01Z")
+
+    response = client.patch("/graph/annotations/ca_1", json={"comment": "edited"})
+
+    assert response.status_code == 200
+    assert response.json()["comment"] == "edited"
+    assert get_concept_annotation(db_path, "ca_1")["comment"] == "edited"
+
+
+def test_patch_annotation_returns_404_for_unknown_id(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+
+    response = client.patch("/graph/annotations/does-not-exist", json={"comment": "x"})
+
+    assert response.status_code == 404
+
+
+def test_delete_annotation_removes_row(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_1", "A", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(db_path, "ca_1", "c_1", "B", "comment", "merge", "2026-09-11T00:00:01Z")
+
+    response = client.delete("/graph/annotations/ca_1")
+
+    assert response.status_code == 200
+    assert get_concept_annotation(db_path, "ca_1") is None
+
+
+def test_delete_annotation_returns_404_for_unknown_id(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+
+    response = client.delete("/graph/annotations/does-not-exist")
+
+    assert response.status_code == 404
