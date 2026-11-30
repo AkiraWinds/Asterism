@@ -1,8 +1,11 @@
+import html as html_lib
 import re
 from pathlib import Path
 from urllib.parse import urljoin
 
 import trafilatura
+from lxml import etree
+from lxml import html as lxml_html
 
 from app.providers.factory import build_provider
 from app.repositories.config_repository import load_config
@@ -31,7 +34,15 @@ EXTRACTION_PROMPT_TEMPLATE = (
     "same rows/columns — never drop a table or summarize it as prose. Return only the "
     f"Markdown, no commentary. If (and only if) this HTML has no article/content body to "
     f"extract — e.g. it's only a header, navigation, or search UI — respond with exactly "
-    f"{NO_CONTENT_SENTINEL} and nothing else, rather than explaining why.\n\nHTML:\n{{html}}"
+    f"{NO_CONTENT_SENTINEL} and nothing else, rather than explaining why.\n\n{{part_note}}HTML:\n{{html}}"
+)
+
+# Added to the prompt when a long page is split across several calls, so the model treats its
+# slice as a continuation (no invented intro/summary) and reserves NO_CONTENT_SENTINEL for a
+# slice that is genuinely all chrome, e.g. a trailing footer.
+PART_NOTE_TEMPLATE = (
+    "This HTML is part {part} of {total} of one page, split in order at element boundaries. "
+    "Extract only this part, as a seamless continuation of the previous parts.\n\n"
 )
 
 
@@ -92,16 +103,58 @@ def _main_content_region(html: str) -> str:
          header (e.g. a site logo <img src="logo.svg">, which trafilatura correctly never
          includes in article output) reads as "trafilatura dropped real content" and forces
          every page using that logo through the AI-extraction fallback for no reason.
-      2. The AI-extraction fallback's own input — `html[:MAX_HTML_CHARS]` from the start of a
-         page whose nav tree alone exceeds MAX_HTML_CHARS truncates before the article even
-         begins, so the model is only ever shown chrome and (correctly) refuses to fabricate
-         a body it was never given.
+      2. The AI-extraction fallback's own input — a page whose nav tree alone exceeds
+         MAX_HTML_CHARS would otherwise spend whole extraction calls on chrome before the
+         article even begins (and, before `_split_html`, was cut off there entirely).
     <main>/<article> are the standard HTML5 landmarks for "this is the content", so scoping to
     them (falling back to the full page when neither is present) generalizes across sites
     without hardcoding any site-specific selector.
     """
     matches = _MAIN_CONTENT_RE.findall(html)
     return "".join(matches) if matches else html
+
+
+def _html_pieces(element, limit: int):
+    """Yield an element's HTML in document order, as pieces of at most `limit` chars.
+
+    An element that fits is yielded whole. One that doesn't is opened up: its own wrapper tag is
+    dropped and its text and children are yielded recursively, so no piece ever starts or ends
+    inside a tag. Only a single run of bare text longer than `limit` gets split mid-string.
+    """
+    serialized = etree.tostring(element, encoding="unicode", method="html", with_tail=False)
+    if len(serialized) <= limit:
+        yield serialized
+    else:
+        yield from _text_pieces(element.text, limit)
+        for child in element:
+            yield from _html_pieces(child, limit)
+    yield from _text_pieces(element.tail, limit)
+
+
+def _text_pieces(text: str | None, limit: int):
+    if text and text.strip():
+        # Leave headroom for escaping (&amp; etc.) so an escaped piece still fits.
+        step = max(1, limit // 5)
+        for start in range(0, len(text), step):
+            yield html_lib.escape(text[start:start + step], quote=False)
+
+
+def _split_html(html: str, limit: int = MAX_HTML_CHARS) -> list[str]:
+    """Split HTML into ordered chunks of at most `limit` chars, at element boundaries.
+
+    The AI extractor can only take so much input per call. Hard-slicing the page at `limit`
+    silently dropped everything after it (a real ~450K-char notebook page kept only its first
+    ~120K). Instead, consecutive elements are packed greedily into chunks, so every part of the
+    page reaches the model exactly once and in order, and no chunk cuts through a tag.
+    """
+    if len(html) <= limit:
+        return [html]
+    chunks = [""]
+    for piece in _html_pieces(lxml_html.fromstring(html), limit):
+        if chunks[-1] and len(chunks[-1]) + len(piece) > limit:
+            chunks.append("")
+        chunks[-1] += piece
+    return chunks
 
 
 def _dropped_structural_content(html: str, extracted: str) -> bool:
@@ -160,14 +213,21 @@ def extract_content(html: str, url: str, data_root: Path) -> str:
     ):
         return extracted
 
-    prompt = EXTRACTION_PROMPT_TEMPLATE.format(html=_main_content_region(html)[:MAX_HTML_CHARS])
+    chunks = _split_html(_main_content_region(html))
     config = load_config(data_root)
     provider = build_provider(config, data_root)
-    result = provider.complete(prompt)
-    if result.strip() == NO_CONTENT_SENTINEL:
+    parts = []
+    for index, chunk in enumerate(chunks, start=1):
+        part_note = PART_NOTE_TEMPLATE.format(part=index, total=len(chunks)) if len(chunks) > 1 else ""
+        result = provider.complete(EXTRACTION_PROMPT_TEMPLATE.format(part_note=part_note, html=chunk))
+        # A slice of pure chrome (e.g. a trailing footer) is skipped; only a page where no
+        # slice had content is an extraction failure.
+        if result.strip() != NO_CONTENT_SENTINEL:
+            parts.append(result.strip())
+    if not parts:
         raise ExtractionFailedError(
             "The AI extractor found no article content in the captured HTML — the page may "
             "not have finished loading before it was captured. Try reloading the page and "
             "capturing again."
         )
-    return _resolve_relative_urls(result, url)
+    return _resolve_relative_urls("\n\n".join(parts), url)
