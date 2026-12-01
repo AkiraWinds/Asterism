@@ -111,7 +111,9 @@ def test_coarse_filter_ranks_recent_item_above_older_equally_similar_item(tmp_pa
         lambda db_path, embedding, top_k=1: [({"term": "x", "definition": "y", "golden": False}, embedding[0], embedding[0])],
     )
 
-    now = datetime(2026, 9, 14, tzinfo=timezone.utc)
+    # coarse_filter scores against the real clock, so the items must be dated relative to it:
+    # with a fixed date, once both items age past the recency floor they tie and order is arbitrary.
+    now = datetime.now(timezone.utc)
     items = [
         {"url": "https://example.com/old", "title": "old", "summary": "", "published_at": (now - timedelta(days=30)).isoformat()},
         {"url": "https://example.com/new", "title": "new", "summary": "", "published_at": now.isoformat()},

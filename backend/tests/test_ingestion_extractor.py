@@ -5,8 +5,10 @@ import pytest
 
 from app.ingestion.extractor import (
     ExtractionFailedError,
+    MAX_HTML_CHARS,
     _dropped_multiline_code,
     _resolve_relative_urls,
+    _split_html,
     extract_content,
 )
 
@@ -219,3 +221,80 @@ def test_extract_content_falls_back_to_ai_when_trafilatura_drops_an_svg_diagram(
 
     assert result == fake_provider.complete.return_value
     mock_build_provider.assert_called_once()
+
+
+def _long_article_html(paragraphs: int) -> str:
+    # The SVG diagram (which trafilatura always drops) forces the AI-extraction fallback.
+    body = "".join(f"<p>Paragraph marker {i:05d}. " + "Filler text. " * 20 + "</p>" for i in range(paragraphs))
+    figure = '<figure><img alt="diagram" src="https://example.com/diagram.svg"/></figure>'
+    return (
+        "<html><head><title>Long</title></head><body><nav>site nav</nav>"
+        f"<article><h1>Long</h1>{figure}{body}</article></body></html>"
+    )
+
+
+def test_split_html_returns_short_html_unchanged():
+    html = "<article><p>Short</p></article>"
+    assert _split_html(html, limit=1000) == [html]
+
+
+def test_split_html_covers_every_element_once_in_order_without_cutting_tags():
+    html = _long_article_html(200)
+    chunks = _split_html(html, limit=5000)
+
+    assert len(chunks) > 1
+    assert all(len(chunk) <= 5000 for chunk in chunks)
+    # No chunk starts or ends inside a tag: each one is a run of whole elements.
+    assert all(chunk.startswith("<") and chunk.endswith(">") for chunk in chunks)
+    joined = "".join(chunks)
+    markers = [f"Paragraph marker {i:05d}." for i in range(200)]
+    positions = [joined.index(marker) for marker in markers]
+    assert positions == sorted(positions)
+    assert all(joined.count(marker) == 1 for marker in markers)
+
+
+def test_split_html_opens_up_a_single_element_larger_than_the_limit():
+    # The whole <article> is one element far larger than the limit; it must be split at its
+    # children's boundaries rather than sliced mid-tag or dropped.
+    html = "<article>" + "".join(f"<p>item {i} " + "x" * 80 + "</p>" for i in range(100)) + "</article>"
+    chunks = _split_html(html, limit=1000)
+
+    assert len(chunks) > 1
+    assert all(len(chunk) <= 1000 for chunk in chunks)
+    assert all(chunk.startswith("<p>") and chunk.endswith("</p>") for chunk in chunks)
+    assert "item 99 " in chunks[-1]
+
+
+def test_extract_content_extracts_every_chunk_of_a_long_page(tmp_path: Path):
+    # A real ~450K-char page used to be hard-sliced to its first MAX_HTML_CHARS, silently
+    # dropping the rest of the article. Every part must now reach the model.
+    html = _long_article_html(2000)
+    assert len(html) > 2 * MAX_HTML_CHARS
+    fake_provider = MagicMock()
+    fake_provider.complete.side_effect = lambda prompt: f"part-{fake_provider.complete.call_count}"
+
+    with patch("app.ingestion.extractor.load_config", return_value="fake-config"), \
+         patch("app.ingestion.extractor.build_provider", return_value=fake_provider):
+        result = extract_content(html, "https://example.com/long", tmp_path)
+
+    prompts = [call.args[0] for call in fake_provider.complete.call_args_list]
+    assert len(prompts) >= 3
+    assert "Paragraph marker 00000." in prompts[0]
+    assert "Paragraph marker 01999." in prompts[-1]
+    assert f"part {len(prompts)} of {len(prompts)}" in prompts[-1]
+    assert result == "\n\n".join(f"part-{i}" for i in range(1, len(prompts) + 1))
+
+
+def test_extract_content_skips_chunks_without_content_on_a_long_page(tmp_path: Path):
+    # A slice that's pure chrome (e.g. a trailing footer) may legitimately come back as the
+    # sentinel; that slice is dropped rather than failing the whole page.
+    html = _long_article_html(2000)
+    fake_provider = MagicMock()
+    fake_provider.complete.side_effect = ["# First", "NO_CONTENT_FOUND"] + ["more"] * 10
+
+    with patch("app.ingestion.extractor.load_config", return_value="fake-config"), \
+         patch("app.ingestion.extractor.build_provider", return_value=fake_provider):
+        result = extract_content(html, "https://example.com/long", tmp_path)
+
+    assert result.startswith("# First\n\nmore")
+    assert "NO_CONTENT_FOUND" not in result
