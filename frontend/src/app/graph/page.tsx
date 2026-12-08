@@ -30,9 +30,17 @@ export default function GraphPage() {
     let stale = false;
     getGraph()
       .then((g) => {
-        if (!stale) {
-          setGraph(g);
-          setError(null);
+        if (stale) return;
+        setGraph(g);
+        setError(null);
+        // Deep link from the wiki ("View in graph →"): /graph?concept=<id>
+        // selects that concept on the first load. Read from window.location
+        // rather than useSearchParams so the page can stay statically
+        // rendered (same approach as the workspace's ?source= deep link).
+        if (graphVersion === 0) {
+          const id = new URLSearchParams(window.location.search).get("concept");
+          const node = id ? g.nodes.find((n) => n.id === id) : undefined;
+          if (node) setSelectedNode(node);
         }
       })
       .catch((err) => {
@@ -43,20 +51,6 @@ export default function GraphPage() {
     };
   }, [graphVersion]);
 
-  // Deep link from the wiki ("View in graph →"): /graph?concept=<id> selects
-  // that concept once the graph has loaded. Read from window.location rather
-  // than useSearchParams so the page can stay statically rendered (same
-  // approach as the workspace's ?source= deep link).
-  const [deepLinkId, setDeepLinkId] = useState<string | null>(null);
-  useEffect(() => {
-    setDeepLinkId(new URLSearchParams(window.location.search).get("concept"));
-  }, []);
-  useEffect(() => {
-    if (!graph || !deepLinkId) return;
-    const node = graph.nodes.find((n) => n.id === deepLinkId);
-    if (node) setSelectedNode(node);
-    setDeepLinkId(null);
-  }, [graph, deepLinkId]);
 
   const counts = useMemo(() => {
     if (!graph) return null;
@@ -186,7 +180,7 @@ export default function GraphPage() {
         </div>
 
         <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-border py-6 pl-7 pr-8">
-          <GraphNodePanel node={selectedNode} graph={graph} onSelectNode={setSelectedNode} />
+          <GraphNodePanel key={selectedNode?.id ?? "none"} node={selectedNode} graph={graph} onSelectNode={setSelectedNode} />
         </aside>
       </div>
     </div>

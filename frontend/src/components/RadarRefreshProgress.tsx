@@ -6,6 +6,7 @@
 // switches to "Done · n new items in …" (or the error + Retry).
 import { useEffect, useState } from "react";
 import { RadarRefreshJob, RadarRefreshPhase } from "@/lib/api";
+import type { TrackedRadarRefreshJob } from "@/lib/useRadarRefresh";
 import { Button, TextAction } from "./ui";
 import { cx } from "./ui/cx";
 
@@ -45,17 +46,13 @@ export function RadarRefreshProgress({
   onRetry,
   onDismiss,
 }: {
-  job: RadarRefreshJob;
+  job: TrackedRadarRefreshJob;
   onRetry: () => void;
   onDismiss: () => void;
 }) {
   // Elapsed ticks every second on the client, anchored to the server's
-  // elapsed_seconds from the last poll so clock skew doesn't matter.
-  const [anchor, setAnchor] = useState(() => ({ elapsed: job.elapsed_seconds, at: Date.now() }));
+  // elapsed_seconds as of when that snapshot arrived, so clock skew doesn't matter.
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setAnchor({ elapsed: job.elapsed_seconds, at: Date.now() });
-  }, [job.elapsed_seconds]);
   useEffect(() => {
     if (job.status !== "running") return;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -70,8 +67,9 @@ export function RadarRefreshProgress({
   };
 
   const running = job.status === "running";
-  const elapsed = running ? anchor.elapsed + (now - anchor.at) / 1000 : job.elapsed_seconds;
-  const eta = running && job.eta_seconds !== null ? Math.max(0, job.eta_seconds - (now - anchor.at) / 1000) : null;
+  const sinceSnapshot = Math.max(0, now - job.receivedAt) / 1000;
+  const elapsed = running ? job.elapsed_seconds + sinceSnapshot : job.elapsed_seconds;
+  const eta = running && job.eta_seconds !== null ? Math.max(0, job.eta_seconds - sinceSnapshot) : null;
   const pct = Math.round((job.status === "done" ? 1 : job.progress) * 100);
   const phaseIndex = ORDER.indexOf(job.phase);
 

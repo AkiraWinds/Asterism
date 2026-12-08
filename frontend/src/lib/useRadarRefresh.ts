@@ -9,35 +9,45 @@ import { getRadarRefreshStatus, RadarRefreshJob, startRadarRefresh } from "@/lib
 
 const POLL_MS = 1000;
 
+/** A job snapshot plus when this client received it (anchors the live elapsed timer). */
+export type TrackedRadarRefreshJob = RadarRefreshJob & { receivedAt: number };
+
+const track = (job: RadarRefreshJob): TrackedRadarRefreshJob => ({ ...job, receivedAt: Date.now() });
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export function useRadarRefresh(onFinished: (job: RadarRefreshJob) => void) {
-  const [job, setJob] = useState<RadarRefreshJob | null>(null);
+  const [job, setJob] = useState<TrackedRadarRefreshJob | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Each follow() loop owns one id; bumping it (stop, a newer follow, unmount) ends the old loop.
+  const loopId = useRef(0);
   const onFinishedRef = useRef(onFinished);
   useEffect(() => {
     onFinishedRef.current = onFinished;
   }, [onFinished]);
 
   const stop = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
+    loopId.current += 1;
   }, []);
 
-  const poll = useCallback(() => {
-    stop();
-    timer.current = setTimeout(async () => {
+  // Poll the running job until it finishes.
+  const follow = useCallback(async () => {
+    const id = ++loopId.current;
+    while (true) {
+      await sleep(POLL_MS);
+      if (loopId.current !== id) return;
       try {
         const next = await getRadarRefreshStatus();
-        setJob(next);
-        if (next?.status === "running") poll();
-        else if (next) onFinishedRef.current(next);
+        if (loopId.current !== id) return;
+        setJob(next && track(next));
+        if (next?.status === "running") continue;
+        if (next) onFinishedRef.current(next);
+        return;
       } catch (err) {
         // Transient network blip: keep polling rather than losing the run.
         setError(err instanceof Error ? err.message : "Lost contact with the refresh");
-        poll();
       }
-    }, POLL_MS);
-  }, [stop]);
+    }
+  }, []);
 
   // Resume a run that was already going when the page opened. A finished run
   // from earlier isn't shown again.
@@ -45,25 +55,25 @@ export function useRadarRefresh(onFinished: (job: RadarRefreshJob) => void) {
     getRadarRefreshStatus()
       .then((current) => {
         if (current?.status === "running") {
-          setJob(current);
-          poll();
+          setJob(track(current));
+          follow();
         }
       })
       .catch(() => {});
     return stop;
-  }, [poll, stop]);
+  }, [follow, stop]);
 
   const start = useCallback(async () => {
     setError(null);
     try {
       const started = await startRadarRefresh();
-      setJob(started);
-      if (started.status === "running") poll();
+      setJob(track(started));
+      if (started.status === "running") follow();
       else onFinishedRef.current(started);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to refresh");
     }
-  }, [poll]);
+  }, [follow]);
 
   const dismiss = useCallback(() => setJob(null), []);
 

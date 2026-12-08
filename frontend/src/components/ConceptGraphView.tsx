@@ -5,7 +5,7 @@
 // filled ink dots, sources hollow muted rings, wiki nodes hidden. Selecting a
 // node turns it indigo with a soft ring and fades everything that isn't a
 // direct neighbour. Edges are styled by their real relation type.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { Minus, Plus } from "@phosphor-icons/react";
 import { GraphData } from "@/lib/api";
@@ -16,6 +16,27 @@ import { FloatCard } from "./ui";
 // react-force-graph-2d touches `window` at module load time, so it must be
 // loaded client-side only (Next.js SSR would otherwise crash on import).
 const ForceGraphCanvas = dynamic(() => import("./ForceGraphCanvas"), { ssr: false });
+
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+function subscribeDarkMode(onChange: () => void) {
+  const mql = window.matchMedia(DARK_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+
+// Canvas `font` can't resolve CSS variables, so read the serif family the page
+// actually loaded (next/font gives it a hashed name) the first time we paint.
+let serifFamilyCache: string | null = null;
+function serifFamily(): string {
+  if (serifFamilyCache === null) {
+    const probe = document.createElement("span");
+    probe.className = "font-serif";
+    document.body.appendChild(probe);
+    serifFamilyCache = getComputedStyle(probe).fontFamily || "Georgia, serif";
+    probe.remove();
+  }
+  return serifFamilyCache;
+}
 
 // Labels show for nodes at/above this degree, or for everything once zoomed in.
 const LABEL_DEGREE = 3;
@@ -58,34 +79,15 @@ export function ConceptGraphView({
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   // The canvas can't inherit CSS tokens and theme is purely OS-driven via
   // prefers-color-scheme, so mirror that media query here.
-  const [isDark, setIsDark] = useState(false);
-  // Canvas `font` can't resolve CSS variables, so read the serif family the
-  // page actually loaded (next/font gives it a hashed name) once on mount.
-  const [serifFamily, setSerifFamily] = useState("Georgia, serif");
-  useEffect(() => {
-    const probe = document.createElement("span");
-    probe.className = "font-serif";
-    document.body.appendChild(probe);
-    setSerifFamily(getComputedStyle(probe).fontFamily || "Georgia, serif");
-    probe.remove();
-  }, []);
+  const isDark = useSyncExternalStore(subscribeDarkMode, () => window.matchMedia(DARK_QUERY).matches, () => false);
   // Fit the constellation to the canvas once the layout first settles.
   const fittedRef = useRef(false);
 
   useEffect(() => {
-    const mql = window.matchMedia("(prefers-color-scheme: dark)");
-    setIsDark(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsDark(e.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-
-  useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const measure = () => setDimensions({ width: el.clientWidth, height: el.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
+    // ResizeObserver also reports the initial size as soon as it observes.
+    const observer = new ResizeObserver(() => setDimensions({ width: el.clientWidth, height: el.clientHeight }));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -174,7 +176,7 @@ export function ConceptGraphView({
     const showLabel = isActive || isNeighbour || n.degree >= LABEL_DEGREE || scale >= LABEL_ZOOM;
     if (showLabel && n.kind === "concept") {
       const fontPx = isActive ? 20 : Math.min(14, Math.max(12, 11 + scale));
-      ctx.font = `${isActive ? 500 : 400} ${fontPx / scale}px ${serifFamily}`;
+      ctx.font = `${isActive ? 500 : 400} ${fontPx / scale}px ${serifFamily()}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = isActive ? c.accent : faded ? c.muted : c.ink;
@@ -186,7 +188,7 @@ export function ConceptGraphView({
       // Sources stay unlabeled until they're part of the selection, so the
       // canvas isn't covered in article titles.
       const fontPx = 12;
-      ctx.font = `italic 400 ${fontPx / scale}px ${serifFamily}`;
+      ctx.font = `italic 400 ${fontPx / scale}px ${serifFamily()}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = c.muted;
