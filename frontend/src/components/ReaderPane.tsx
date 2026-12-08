@@ -274,6 +274,7 @@ export function ReaderPane({
           {source.analysis ? (
             <AnalysisTabs
               sourceId={source.id}
+              title={source.title}
               content={source.content}
               analysis={source.analysis}
               onRetry={handleAnalyze}
