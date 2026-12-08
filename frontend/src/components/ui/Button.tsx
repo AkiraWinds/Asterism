@@ -19,7 +19,7 @@ export function Button({
     <button
       type={type}
       className={cx(
-        "inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[0.8125rem] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
         variants[variant],
         className,
       )}
@@ -39,7 +39,7 @@ export function TextAction({
     <button
       type={type}
       className={cx(
-        "inline-flex items-center gap-1 text-[13px] font-medium transition-colors duration-150 disabled:opacity-50",
+        "inline-flex items-center gap-1 text-[0.8125rem] font-medium transition-colors duration-150 disabled:opacity-50",
         muted ? "text-muted-foreground hover:text-foreground" : "text-accent hover:text-accent-hover",
         className,
       )}

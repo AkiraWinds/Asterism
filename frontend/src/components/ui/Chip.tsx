@@ -13,7 +13,7 @@ export function Chip({ selected, onRemove, className, children, ...rest }: ChipP
   return (
     <span
       className={cx(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors duration-150",
+        "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[0.75rem] font-medium transition-colors duration-150",
         selected
           ? "border-accent bg-accent text-accent-on"
           : "border-border text-muted-foreground hover:text-foreground",

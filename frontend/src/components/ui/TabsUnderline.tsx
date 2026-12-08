@@ -13,7 +13,7 @@ export function TabsUnderline<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="tablist" className={cx("flex gap-7 border-b border-border text-[13px]", className)}>
+    <div role="tablist" className={cx("flex gap-7 border-b border-border text-[0.8125rem]", className)}>
       {tabs.map((t) => {
         const active = t.value === value;
         return (

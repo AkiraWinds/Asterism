@@ -18,8 +18,8 @@ export function SectionLabel({
         className,
       )}
     >
-      <span className="sc text-[12px] font-medium text-muted-foreground">{children}</span>
-      {action && <span className="text-[12px] font-medium text-accent">{action}</span>}
+      <span className="sc text-[0.75rem] font-medium text-muted-foreground">{children}</span>
+      {action && <span className="text-[0.75rem] font-medium text-accent">{action}</span>}
     </div>
   );
 }

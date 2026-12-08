@@ -32,7 +32,7 @@ export function Segmented<T extends string>({
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={cx(
-              "h-7 rounded-full px-3 text-[12.5px] font-medium transition-colors duration-150",
+              "h-7 rounded-full px-3 text-[0.78125rem] font-medium transition-colors duration-150",
               active ? "bg-accent text-accent-on" : "text-muted-foreground hover:text-foreground",
             )}
           >

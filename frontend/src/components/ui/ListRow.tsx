@@ -38,13 +38,13 @@ export function ListRow({
       >
         <div
           className={cx(
-            "font-serif text-[16.5px] leading-[1.35] text-foreground",
+            "font-serif text-[1.03125rem] leading-[1.35] text-foreground",
             selected ? "font-medium" : "font-normal",
           )}
         >
           {title}
         </div>
-        {meta && <div className="mt-1 text-[12px] text-muted-foreground">{meta}</div>}
+        {meta && <div className="mt-1 text-[0.75rem] text-muted-foreground">{meta}</div>}
       </Comp>
       {trailing && <div className="flex shrink-0 items-start pt-0.5">{trailing}</div>}
     </div>

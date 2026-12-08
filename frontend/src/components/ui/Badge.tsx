@@ -15,7 +15,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-0.5 text-[11.5px] font-medium text-accent",
+        "inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-0.5 text-[0.71875rem] font-medium text-accent",
         className,
       )}
     >

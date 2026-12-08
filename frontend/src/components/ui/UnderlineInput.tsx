@@ -23,7 +23,7 @@ export const UnderlineInput = forwardRef<HTMLInputElement, Props>(function Under
       <input
         ref={ref}
         className={cx(
-          "min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground",
+          "min-w-0 flex-1 bg-transparent text-[0.8125rem] text-foreground outline-none placeholder:text-muted-foreground",
           className,
         )}
         {...rest}
