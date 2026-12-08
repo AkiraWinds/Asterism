@@ -87,6 +87,22 @@ launchctl load ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
 
 Runs once daily (default 08:00, edit `StartCalendarInterval` in the plist to change it). Unlike cron, launchd fires a missed run on next wake if the machine was asleep at the scheduled time. Output/errors land in `~/Library/Logs/asterism-radar-refresh.log`. The same template pattern can be copied for `backend/scripts/wiki_compile.py`.
 
+#### Email newsletters as a Radar source
+
+Radar can also read the newsletters you subscribe to. Each email is read by your configured provider, which lists the stories it links to (skipping sponsors, social and account links); every story becomes a Radar candidate with the newsletter's own blurb as its summary, ranked exactly like RSS items.
+
+1. In Gmail, create a label (e.g. `Newsletters`) and a filter that applies it to your newsletters. Gmail can match them with `has:list` or by sender.
+2. Turn on 2-Step Verification and create an App Password (Google Account → Security → App passwords). IMAP must be enabled in Gmail settings.
+3. Add the credentials to `config.json`:
+   ```json
+   "gmail": { "address": "you@gmail.com", "app_password": "abcd efgh ijkl mnop" }
+   ```
+4. On `/radar`, add a feed source with the URL `gmail:Newsletters` (the part after `gmail:` is the label name).
+
+Radar opens the label read-only and never marks mail as read. The first refresh looks back 3 days; later refreshes pick up from the last fetch.
+
+**Paywalls**: when an article can't be fetched, or the page extracts to less text than the excerpt (a subscriber teaser), Radar judges the item from its excerpt instead — the newsletter blurb or RSS summary — and says so in the item's reasoning. To read one of those, open it in your browser where you're logged in and save it with the browser extension below.
+
 ### Browser extension
 
 Captures the current tab's rendered page into your library — useful for content behind a login wall (e.g. a paid Medium article) that server-side fetching can't reach. Load it as an unpacked extension from the `browser-extension/` directory. Its popup also has an "Analyze first" button that runs triage against the page without saving it, so you can preview a score/reason before deciding whether "Save this page" is worth it.

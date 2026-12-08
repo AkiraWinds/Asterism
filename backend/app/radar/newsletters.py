@@ -1,0 +1,197 @@
+"""Gmail newsletters as a Radar source. A feed source whose url is
+`gmail:<label>` (e.g. `gmail:Newsletters`) reads that Gmail label over IMAP
+instead of fetching an RSS feed. One email becomes many candidate items: the
+provider reads each newsletter and returns the stories it links to, each with
+the newsletter's own blurb as its summary — so the rest of the Radar pipeline
+(dedup, coarse filter, judge) treats them exactly like RSS entries, and the
+blurb is what gets judged when the article itself is paywalled.
+
+Story extraction is left to the model rather than link-scraping rules
+(AGENTS.md principle 5): newsletter layouts vary wildly, and telling a story
+link from a sponsor, social or account link is a reading task.
+
+The label is opened read-only and messages fetched with BODY.PEEK, so Radar
+never marks a newsletter as read or changes it in any way.
+"""
+
+import email
+import imaplib
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from email.message import Message
+from email.utils import parseaddr, parsedate_to_datetime
+from pathlib import Path
+
+from lxml import html as lxml_html
+
+from app.constants import MAX_ATTEMPTS
+from app.providers.base import Provider, ProviderConfigError, ProviderError, ProviderMissingError
+from app.radar.judge import _strip_markdown_fence
+from app.repositories.config_repository import load_gmail_credentials
+
+logger = logging.getLogger(__name__)
+
+GMAIL_SCHEME = "gmail:"
+IMAP_HOST = "imap.gmail.com"
+# First run (no last_fetched_at yet) looks back this far; later runs read
+# from the last fetch's date, so a few skipped days (laptop asleep) still
+# get picked up.
+FIRST_RUN_LOOKBACK_DAYS = 3
+MAX_EMAIL_CHARS = 30000
+
+
+class NewsletterFetchError(Exception):
+    pass
+
+
+def is_gmail_source(url: str) -> bool:
+    return url.startswith(GMAIL_SCHEME)
+
+
+def _email_to_text(msg: Message) -> str:
+    """Readable text of an email with links kept inline as [text](url), so
+    the model can see which words point where. Prefers the HTML part, since
+    newsletters' plain-text parts often drop or mangle the links."""
+    html_part = plain_part = None
+    for part in msg.walk():
+        ctype = part.get_content_type()
+        if ctype == "text/html" and html_part is None:
+            html_part = part
+        elif ctype == "text/plain" and plain_part is None:
+            plain_part = part
+
+    part = html_part or plain_part
+    if part is None:
+        return ""
+    payload = part.get_payload(decode=True) or b""
+    body = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+    if part is plain_part:
+        return body
+
+    tree = lxml_html.fromstring(body)
+    for bad in tree.xpath("//script|//style|//head"):
+        bad.drop_tree()
+    for a in tree.iter("a"):
+        href = a.get("href")
+        if href:
+            text = " ".join(a.text_content().split())
+            a.clear()
+            a.text = f"[{text}]({href})"
+    return "\n".join(line.strip() for line in tree.text_content().splitlines() if line.strip())
+
+
+def build_extraction_prompt(newsletter_name: str, text: str) -> str:
+    return f"""You are reading one email newsletter ("{newsletter_name}") and listing the stories it recommends, so each can be judged as a reading recommendation.
+
+Newsletter text (links shown as [text](url)):
+{text[:MAX_EMAIL_CHARS]}
+
+List every distinct story, article, paper or post the newsletter links to as content worth reading.
+Leave out: sponsors and ads, job listings, referral or "share this" links, social media profiles, "view in browser", account/subscription/unsubscribe/preferences links, and links back to the newsletter's own homepage.
+
+For each story give:
+- title: the story's headline (as the newsletter names it, or a short faithful title if it doesn't)
+- url: the link exactly as it appears in the text
+- blurb: what the newsletter says about it, 1-3 sentences, in the newsletter's own words where possible
+
+Respond with JSON only, no markdown fence, no other text:
+{{"stories": [{{"title": "...", "url": "...", "blurb": "..."}}]}}
+"""
+
+
+def parse_extraction_response(raw: str) -> list[dict]:
+    parsed = json.loads(_strip_markdown_fence(raw))
+    stories = parsed.get("stories")
+    if not isinstance(stories, list):
+        raise ValueError("Extraction response missing 'stories' list")
+    result = []
+    for story in stories:
+        url = str(story.get("url", "")).strip()
+        title = str(story.get("title", "")).strip()
+        # Safety net, not a content rule: a Radar refresh later fetches
+        # shortlisted URLs, and fetching an unsubscribe link can silently
+        # unsubscribe the user. Never let one through, whatever the model said.
+        if not title or not url.startswith(("http://", "https://")) or "unsubscribe" in url.lower():
+            continue
+        result.append({"title": title, "url": url, "blurb": str(story.get("blurb", "")).strip()})
+    return result
+
+
+def extract_stories(provider: Provider, newsletter_name: str, text: str) -> list[dict]:
+    prompt = build_extraction_prompt(newsletter_name, text)
+    last_error: Exception = ValueError("unknown error")
+    for _ in range(MAX_ATTEMPTS):
+        try:
+            return parse_extraction_response(provider.complete(prompt))
+        except (ProviderMissingError, ProviderConfigError):
+            raise
+        except (ValueError, AttributeError, json.JSONDecodeError, ProviderError) as exc:
+            last_error = exc
+    raise NewsletterFetchError(f"Failed to read stories from {newsletter_name!r} after {MAX_ATTEMPTS} attempts: {last_error}")
+
+
+def _fetch_messages(address: str, app_password: str, label: str, since: datetime) -> list[Message]:
+    try:
+        with imaplib.IMAP4_SSL(IMAP_HOST) as imap:
+            imap.login(address, app_password)
+            status, _ = imap.select(f'"{label}"', readonly=True)
+            if status != "OK":
+                raise NewsletterFetchError(f"Gmail label {label!r} not found")
+            _, data = imap.search(None, "SINCE", since.strftime("%d-%b-%Y"))
+            messages = []
+            for num in data[0].split():
+                _, parts = imap.fetch(num, "(BODY.PEEK[])")
+                messages.append(email.message_from_bytes(parts[0][1]))
+            return messages
+    except imaplib.IMAP4.error as exc:
+        raise NewsletterFetchError(f"Gmail IMAP error: {exc}") from exc
+
+
+def _since(source: dict) -> datetime:
+    last = source.get("last_fetched_at")
+    if last:
+        try:
+            return datetime.fromisoformat(last)
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc) - timedelta(days=FIRST_RUN_LOOKBACK_DAYS)
+
+
+def fetch_newsletter_items(source: dict, data_root: Path, provider: Provider) -> list[dict]:
+    """Same item shape as app.radar.fetcher.fetch_feed_items:
+    {"url", "title", "summary", "published_at"}. Raises NewsletterFetchError
+    for source-level failures (missing credentials, bad login, unknown label);
+    one newsletter that can't be read is logged and skipped, not fatal."""
+    label = source["url"][len(GMAIL_SCHEME):].strip()
+    try:
+        address, app_password = load_gmail_credentials(data_root)
+    except ValueError as exc:
+        raise NewsletterFetchError(str(exc)) from exc
+
+    items = []
+    for msg in _fetch_messages(address, app_password, label, _since(source)):
+        display_name, sender_address = parseaddr(msg.get("From", ""))
+        newsletter_name = display_name or sender_address or "newsletter"
+        published_at = None
+        try:
+            published_at = parsedate_to_datetime(msg["Date"]).astimezone(timezone.utc).isoformat()
+        except (TypeError, ValueError):
+            pass
+
+        try:
+            stories = extract_stories(provider, newsletter_name, _email_to_text(msg))
+        except NewsletterFetchError as exc:
+            logger.warning("Radar newsletter skipped from=%s error=%s", newsletter_name, exc)
+            continue
+
+        for story in stories:
+            items.append(
+                {
+                    "url": story["url"],
+                    "title": story["title"],
+                    "summary": f"via {newsletter_name}: {story['blurb']}" if story["blurb"] else f"via {newsletter_name}",
+                    "published_at": published_at,
+                }
+            )
+    return items
