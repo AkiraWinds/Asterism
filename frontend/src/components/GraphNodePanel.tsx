@@ -21,6 +21,7 @@ import {
   getSourcePreview,
   getWikiPageByConceptId,
   getWikiPageBySlug,
+  WIKI_MIN_SOURCES,
 } from "@/lib/api";
 import { ListRow, SectionLabel, Star } from "./ui";
 
@@ -69,7 +70,6 @@ function makeWikiLinkComponents(onWikiLinkClick: (slug: string, term: string) =>
   };
 }
 
-const MIN_PROVENANCE_COUNT = 3; // mirrors backend/app/wiki/selection.py's threshold, for the explanatory copy below
 // Client-side truncation threshold for the source-preview body (spec:
 // "truncated with a 'show more' toggle if long"). The backend never
 // truncates (see get_source_preview_endpoint) since truncating server-side
@@ -370,7 +370,7 @@ export function GraphNodePanel({
       <div>
         {header}
         <p className="text-[0.8125rem] leading-[1.55] text-muted-foreground">
-          No wiki page yet — a concept needs at least {MIN_PROVENANCE_COUNT} linked sources (or to be marked golden)
+          No wiki page yet — a concept needs at least {WIKI_MIN_SOURCES} linked sources (or to be marked golden)
           before one is generated.
         </p>
       </div>
