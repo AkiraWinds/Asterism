@@ -18,6 +18,7 @@ from app.ingestion.fetcher import fetch_url
 from app.providers.base import Provider, ProviderConfigError, ProviderMissingError
 from app.radar.fetcher import fetch_feed_items
 from app.radar.judge import judge_item
+from app.radar.newsletters import fetch_newsletter_items, is_gmail_source
 from app.radar.ranking import coarse_filter, filter_new_items
 from app.radar_store.store import (
     init_db,
@@ -39,6 +40,31 @@ logger = logging.getLogger(__name__)
 # status='rejected' so they're excluded from GET /radar but retained for
 # cross-run dedup, regardless of how they ranked in the shortlist.
 RADAR_RELEVANCE_FLOOR = 0.15
+
+
+EXCERPT_NOTE = "(Judged from the source's excerpt; the full article couldn't be read, likely a paywall.)"
+
+
+def _article_text(item: dict, data_root: Path) -> tuple[str, bool]:
+    """(text to judge, whether it is only the excerpt). Full article text
+    when the page can be fetched; otherwise the excerpt the source itself
+    gave (an RSS summary, or a newsletter's blurb about the story). A page
+    that extracts to less text than that excerpt is a paywall teaser or a
+    login wall, so the excerpt is the better read. Items with no excerpt
+    keep the old behavior: a fetch failure propagates and the item is
+    persisted as rejected."""
+    excerpt = item.get("summary", "").strip()
+    try:
+        text = extract_content(fetch_url(item["url"]), item["url"], data_root)
+    except (ProviderMissingError, ProviderConfigError):
+        raise
+    except Exception:  # noqa: BLE001 - any fetch/extract failure falls back to the excerpt when there is one
+        if not excerpt:
+            raise
+        return f"{item['title']}\n\n{excerpt}", True
+    if excerpt and len(text) < len(excerpt):
+        return f"{item['title']}\n\n{excerpt}", True
+    return text, False
 
 
 def _now_iso() -> str:
@@ -87,6 +113,7 @@ def refresh_radar(
 
     summary = {}
     combined_items = []  # new items from every enabled source, tagged with their source
+    fetched_ok = {}  # source_id -> when its successful fetch started
 
     # Pass 1: fetch + dedup. A source's fetch status is settled here and
     # does not depend on later coarse-filter/judge outcomes.
@@ -94,18 +121,25 @@ def refresh_radar(
         if not source["enabled"]:
             continue
 
+        fetch_started = _now_iso()
         try:
-            raw_items = fetch_feed_items(source["url"])
+            if is_gmail_source(source["url"]):
+                raw_items = fetch_newsletter_items(source, data_root, provider)
+            else:
+                raw_items = fetch_feed_items(source["url"])
             new_items = filter_new_items(raw_items, seen_urls)
         except Exception as exc:  # noqa: BLE001 - any per-source fetch/dedup failure (bad feed XML, malformed entry, network error, ...) must not abort the run
             logger.warning("Radar fetch failed source=%s error=%s", source["name"], exc)
-            update_feed_source_fetch_status(
-                db_path, source["id"], status="error", error=str(exc), fetched_at=_now_iso()
-            )
+            update_feed_source_fetch_status(db_path, source["id"], status="error", error=str(exc))
             summary[source["name"]] = {"fetched": 0, "new": 0, "error": str(exc)}
             continue
 
-        update_feed_source_fetch_status(db_path, source["id"], status="ok", error=None, fetched_at=_now_iso())
+        # last_fetched_at is only advanced once these items reach ranking
+        # (below): the Gmail source reads mail since last_fetched_at, so
+        # advancing it on a run whose coarse filter then fails would drop
+        # those newsletters for good.
+        update_feed_source_fetch_status(db_path, source["id"], status="ok", error=None)
+        fetched_ok[source["id"]] = fetch_started
         summary[source["name"]] = {"fetched": len(raw_items), "new": 0, "error": None}
         for item in new_items:
             combined_items.append({**item, "_source_id": source["id"], "_source_name": source["name"]})
@@ -119,7 +153,8 @@ def refresh_radar(
     # writer) — none of that is attributable to a single source anymore
     # since this is now a single run-level call, so any failure here just
     # means no items get judged this run; the pass-1 fetch-status bookkeeping
-    # above is unaffected.
+    # above is unaffected, but last_fetched_at stays put so the next run
+    # retries these items.
     try:
         shortlist, below_cut = coarse_filter(
             g_db_path, embeddings_api_key, combined_items, boost_terms,
@@ -128,6 +163,9 @@ def refresh_radar(
     except Exception as exc:  # noqa: BLE001 - a run-level coarse-filter failure must not abort the run or discard pass-1 results
         logger.warning("Radar coarse filter failed error=%s", exc)
         shortlist, below_cut = [], []
+    else:
+        for source_id, started in fetched_ok.items():
+            update_feed_source_fetch_status(db_path, source_id, status="ok", error=None, fetched_at=started)
 
     # Items that got embedded but didn't make the top-N cut are candidates
     # forever unless persisted here — without this, they'd be re-fetched,
@@ -155,9 +193,10 @@ def refresh_radar(
     for item in shortlist:
         source_name = item["_source_name"]
         try:
-            html = fetch_url(item["url"])
-            article_text = extract_content(html, item["url"], data_root)
+            article_text, from_excerpt = _article_text(item, data_root)
             judgment = judge_item(provider, article_text, source_name, boost_terms)
+            if from_excerpt:
+                judgment["reasoning"] += f" {EXCERPT_NOTE}"
         except (ProviderMissingError, ProviderConfigError) as exc:
             # Systemic provider misconfiguration, not a per-item content
             # problem — record it against this item's source for

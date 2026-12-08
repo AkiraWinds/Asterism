@@ -91,9 +91,9 @@ export function RadarFeedSources({
         <UnderlineInput
           value={sourceUrl}
           onChange={(e) => setSourceUrl(e.target.value)}
-          placeholder="Add RSS URL…"
+          placeholder="Add RSS URL or gmail:Label…"
           type="url"
-          aria-label="Add RSS URL"
+          aria-label="Add RSS URL or Gmail label"
         />
       </form>
       {sourceError && <p className="mt-2 text-[0.75rem] text-destructive/80">{sourceError}</p>}
