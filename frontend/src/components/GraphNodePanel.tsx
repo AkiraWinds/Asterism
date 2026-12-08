@@ -8,10 +8,12 @@
 // docs/superpowers/specs/2026-08-19-graph-wiki-panel-design.md for why
 // this is a deliberate scope boundary, not an oversight).
 
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  GraphData,
   GraphViewNode,
   SourcePreview,
   WikiPage,
@@ -20,6 +22,7 @@ import {
   getWikiPageByConceptId,
   getWikiPageBySlug,
 } from "@/lib/api";
+import { ListRow, SectionLabel, Star } from "./ui";
 
 // Wiki body markdown (render_related_section / render_index in
 // backend/app/wiki/render.py) links to other wiki pages with a relative
@@ -74,7 +77,35 @@ const MIN_PROVENANCE_COUNT = 3; // mirrors backend/app/wiki/selection.py's thres
 // display concern, applied to both source types (html digests can be long too).
 const PREVIEW_TRUNCATE_LENGTH = 500;
 
-export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
+type Relation = { node: GraphViewNode; label: string };
+
+export function GraphNodePanel({
+  node,
+  graph,
+  onSelectNode,
+}: {
+  node: GraphViewNode | null;
+  graph: GraphData | null;
+  onSelectNode: (node: GraphViewNode) => void;
+}) {
+  // Provenance + relations for the concept header, derived from the graph
+  // the page already loaded (no extra request): source_link edges give
+  // "drawn from", concept_relation edges give "connected to".
+  const { drawnFrom, connectedTo } = useMemo(() => {
+    const drawn: GraphViewNode[] = [];
+    const related: Relation[] = [];
+    if (!node || !graph || node.kind !== "concept") return { drawnFrom: drawn, connectedTo: related };
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    for (const e of graph.edges) {
+      if (e.from_id !== node.id && e.to_id !== node.id) continue;
+      const other = byId.get(e.from_id === node.id ? e.to_id : e.from_id);
+      if (!other) continue;
+      if (e.kind === "source_link" && other.kind === "source") drawn.push(other);
+      if (e.kind === "concept_relation" && other.kind === "concept") related.push({ node: other, label: e.type ?? "related" });
+    }
+    return { drawnFrom: drawn, connectedTo: related };
+  }, [node, graph]);
+
   const [page, setPage] = useState<WikiPage | null>(null);
   const [pageLoading, setPageLoading] = useState(false);
   // Error from the initial per-node fetch — replaces the whole panel, since
@@ -185,7 +216,11 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
   }
 
   if (node === null) {
-    return <p className="text-sm text-muted-foreground">Select a concept to read its page.</p>;
+    return (
+      <p className="font-serif text-[1.0625rem] italic text-muted-foreground">
+        Pick a concept to see where it came from.
+      </p>
+    );
   }
 
   // A wiki/aspect node clicked directly (not reached via a concept's aspect
@@ -197,26 +232,26 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
   if (node.kind === "source") {
     const sourceId = node.id.replace(/^src_/, "");
     if (sourcePreviewLoading) {
-      return <p className="text-sm text-muted-foreground">Loading…</p>;
+      return <p className="font-serif italic text-muted-foreground">Loading…</p>;
     }
     if (sourcePreviewError) {
-      return <p className="text-sm text-destructive">Couldn&apos;t load this source: {sourcePreviewError}</p>;
+      return <p className="text-[0.8125rem] text-destructive/80">Couldn&apos;t load this source: {sourcePreviewError}</p>;
     }
     return (
       <div>
-        <h2 className="font-heading text-xl font-bold text-foreground">{node.term}</h2>
+        <h2 className="font-serif text-[1.5rem] font-medium leading-tight text-foreground">{node.term}</h2>
         {/* NOT /sources/{id} — that route doesn't exist; source selection is
             client-side state on the unified workspace page (frontend/src/app/page.tsx),
             which reads this query param once on mount to deep-link into it. */}
         <a
           href={`/?source=${sourceId}`}
-          className="mt-1 inline-block text-sm text-accent hover:underline"
+          className="mt-1 inline-block text-[0.8125rem] font-medium text-accent hover:text-accent-hover"
         >
           Open source →
         </a>
         {sourcePreview && sourcePreview.id === sourceId && (
           <>
-            <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none mt-4 rounded-lg border border-border bg-card p-5">
+            <div className="prose prose-paper prose-chat max-w-none mt-4">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
                 {sourcePreview.preview_text.length > PREVIEW_TRUNCATE_LENGTH && !sourcePreviewExpanded
                   ? `${sourcePreview.preview_text.slice(0, PREVIEW_TRUNCATE_LENGTH)}…`
@@ -227,7 +262,7 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
               <button
                 type="button"
                 onClick={() => setSourcePreviewExpanded((expanded) => !expanded)}
-                className="mt-2 text-sm text-accent hover:underline"
+                className="mt-2 text-[0.8125rem] font-medium text-accent hover:text-accent-hover"
               >
                 {sourcePreviewExpanded ? "Show less" : "Show more"}
               </button>
@@ -238,12 +273,91 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
     );
   }
 
+  const firstSourceId = drawnFrom[0]?.id.replace(/^src_/, "");
+  const header = (
+    <div className="mb-8">
+      <p className="sc text-[0.75rem] text-muted-foreground">concept</p>
+      <h2 className="mt-1 flex items-baseline gap-2 font-serif text-[1.875rem] leading-[1.15] text-accent">
+        <Star size={14} />
+        {node.term}
+      </h2>
+      {node.definition && (
+        <p className="mt-3 font-serif text-[1rem] leading-[1.55] text-foreground">{node.definition}</p>
+      )}
+      <p className="mt-2 text-[0.75rem] text-muted-foreground">
+        {connectedTo.length + drawnFrom.length} connections
+      </p>
+
+      {drawnFrom.length > 0 && (
+        <section className="mt-7">
+          <SectionLabel>drawn from</SectionLabel>
+          <div className="mt-1">
+            {drawnFrom.map((s) => (
+              <Link key={s.id} href={`/?source=${s.id.replace(/^src_/, "")}`} className="block">
+                <ListRow title={s.term} meta={s.definition ?? undefined} />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {connectedTo.length > 0 && (
+        <section className="mt-7">
+          <SectionLabel>connected to</SectionLabel>
+          <ul className="mt-1 divide-y divide-border">
+            {connectedTo.map((r) => (
+              <li key={r.node.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelectNode(r.node)}
+                  className="flex w-full items-baseline gap-3 py-2.5 text-left"
+                >
+                  <span
+                    className={`sc w-20 shrink-0 text-[0.6875rem] ${r.label === "contradicts" ? "text-accent" : "text-muted-foreground"}`}
+                  >
+                    {r.label}
+                  </span>
+                  <span className="font-serif text-[0.96875rem] text-foreground transition-colors duration-150 hover:text-accent">
+                    {r.node.term}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="mt-6 flex flex-col gap-1.5">
+        {page && (
+          <Link href={`/wiki/${page.slug}`} className="text-[0.8125rem] font-medium text-accent hover:text-accent-hover">
+            Open wiki page →
+          </Link>
+        )}
+        {firstSourceId && (
+          <Link href={`/?source=${firstSourceId}`} className="text-[0.8125rem] font-medium text-accent hover:text-accent-hover">
+            Open in reader →
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+
   if (pageLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return (
+      <div>
+        {header}
+        <p className="font-serif italic text-muted-foreground">Loading…</p>
+      </div>
+    );
   }
 
   if (pageError) {
-    return <p className="text-sm text-destructive">Couldn&apos;t load the wiki page: {pageError}</p>;
+    return (
+      <div>
+        {header}
+        <p className="text-[0.8125rem] text-destructive/80">Couldn&apos;t load the wiki page: {pageError}</p>
+      </div>
+    );
   }
 
   const shown = activeAspect ?? page;
@@ -254,11 +368,10 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
   if (shown === null) {
     return (
       <div>
-        <h2 className="font-heading text-xl font-bold text-foreground">{node.term}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{node.definition}</p>
-        <p className="mt-4 text-sm text-muted-foreground">
-          This concept doesn&apos;t have a wiki page yet — it needs at least {MIN_PROVENANCE_COUNT} linked sources
-          (or to be marked golden) before one is generated.
+        {header}
+        <p className="text-[0.8125rem] leading-[1.55] text-muted-foreground">
+          No wiki page yet — a concept needs at least {MIN_PROVENANCE_COUNT} linked sources (or to be marked golden)
+          before one is generated.
         </p>
       </div>
     );
@@ -266,6 +379,8 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
 
   return (
     <div>
+      {header}
+      <SectionLabel>wiki</SectionLabel>
       {activeAspect && (
         <button
           type="button"
@@ -273,21 +388,21 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
             setActiveAspect(null);
             setAspectError(null);
           }}
-          className="mb-3 text-sm text-muted-foreground hover:text-foreground hover:underline"
+          className="mb-3 text-[0.8125rem] text-muted-foreground hover:text-foreground"
         >
           ← Back to {page?.term}
         </button>
       )}
-      {aspectError && <p className="mb-3 text-sm text-destructive">{aspectError}</p>}
+      {aspectError && <p className="mb-3 text-[0.8125rem] text-destructive/80">{aspectError}</p>}
       {aspectLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <p className="font-serif italic text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <h2 className="font-heading text-xl font-bold text-foreground">{shown.term}</h2>
+          <h2 className="font-serif text-[1.5rem] font-medium leading-tight text-foreground">{shown.term}</h2>
           {shown.updated_at && (
-            <p className="mt-1 text-xs text-muted-foreground">Updated {shown.updated_at.slice(0, 10)}</p>
+            <p className="mt-1 text-[0.75rem] text-muted-foreground">Updated {shown.updated_at.slice(0, 10)}</p>
           )}
-          <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none mt-4 rounded-lg border border-border bg-card p-5">
+          <div className="prose prose-paper prose-chat max-w-none mt-4">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               // "Related concepts" links (render_related_section) point at
@@ -302,14 +417,14 @@ export function GraphNodePanel({ node }: { node: GraphViewNode | null }) {
           </div>
           {!activeAspect && page && page.aspects.length > 0 && (
             <div className="mt-4">
-              <p className="text-sm font-medium text-foreground">Aspects</p>
+              <SectionLabel>aspects</SectionLabel>
               <ul className="mt-1 flex flex-col gap-1">
                 {page.aspects.map((aspect) => (
                   <li key={aspect.slug}>
                     <button
                       type="button"
                       onClick={() => openAspect(aspect)}
-                      className="text-sm text-accent hover:underline"
+                      className="text-[0.8125rem] font-medium text-accent hover:text-accent-hover"
                     >
                       {aspect.term}
                     </button>
@@ -384,9 +499,9 @@ function DirectWikiNodeView({ slug, term }: { slug: string; term: string }) {
       .finally(() => setLinkedLoading(false));
   }
 
-  if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error) return <p className="text-sm text-destructive">Couldn&apos;t load the wiki page: {error}</p>;
-  if (page === null) return <p className="text-sm text-muted-foreground">This wiki page is no longer available.</p>;
+  if (loading) return <p className="font-serif italic text-muted-foreground">Loading…</p>;
+  if (error) return <p className="text-[0.8125rem] text-destructive/80">Couldn&apos;t load the wiki page: {error}</p>;
+  if (page === null) return <p className="font-serif italic text-muted-foreground">This wiki page is no longer available.</p>;
 
   const shown = linkedPage ?? page;
 
@@ -399,21 +514,21 @@ function DirectWikiNodeView({ slug, term }: { slug: string; term: string }) {
             setLinkedPage(null);
             setLinkedError(null);
           }}
-          className="mb-3 text-sm text-muted-foreground hover:text-foreground hover:underline"
+          className="mb-3 text-[0.8125rem] text-muted-foreground hover:text-foreground"
         >
           ← Back to {term}
         </button>
       )}
-      {linkedError && <p className="mb-3 text-sm text-destructive">{linkedError}</p>}
+      {linkedError && <p className="mb-3 text-[0.8125rem] text-destructive/80">{linkedError}</p>}
       {linkedLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <p className="font-serif italic text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <h2 className="font-heading text-xl font-bold text-foreground">{shown.term}</h2>
+          <h2 className="font-serif text-[1.5rem] font-medium leading-tight text-foreground">{shown.term}</h2>
           {shown.updated_at && (
-            <p className="mt-1 text-xs text-muted-foreground">Updated {shown.updated_at.slice(0, 10)}</p>
+            <p className="mt-1 text-[0.75rem] text-muted-foreground">Updated {shown.updated_at.slice(0, 10)}</p>
           )}
-          <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none mt-4 rounded-lg border border-border bg-card p-5">
+          <div className="prose prose-paper prose-chat max-w-none mt-4">
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={makeWikiLinkComponents(openLinkedPage)}>
               {shown.body}
             </ReactMarkdown>
