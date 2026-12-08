@@ -87,7 +87,7 @@ export function RadarFeedSources() {
         <input
           value={sourceUrl}
           onChange={(e) => setSourceUrl(e.target.value)}
-          placeholder="https://example.com/rss.xml"
+          placeholder="https://example.com/rss.xml or gmail:Newsletters"
           required
           type="url"
           className="rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-neutral-500 dark:border-neutral-700"
