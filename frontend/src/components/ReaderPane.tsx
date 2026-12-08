@@ -8,7 +8,10 @@
 // docs/superpowers/specs/2026-08-18-unified-reader-layout-design.md.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { analyzeSource, getSource, markSourceRead, SourceDetail } from "@/lib/api";
-import { TriageCard } from "./TriageCard";
+import { TriageStrip } from "./TriageStrip";
+import { Button } from "@/components/ui";
+import { ChatCircle } from "@phosphor-icons/react";
+import { useChatPanelControls } from "./WorkspaceLayout";
 import { AnalysisTabs, AnalysisTab } from "./AnalysisTabs";
 import { SelectionToolbar } from "./SelectionToolbar";
 
@@ -30,6 +33,7 @@ export function ReaderPane({
   onHighlightSelected: (text: string) => void;
   onHighlightCleared: () => void;
 }) {
+  const chatControls = useChatPanelControls();
   const [source, setSource] = useState<SourceDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -221,22 +225,30 @@ export function ReaderPane({
   }
 
   if (loadError) {
-    return <p className="p-6 text-sm text-destructive">Couldn&apos;t load this source: {loadError}</p>;
+    return (
+      <p className="px-14 py-10 text-[0.8125rem] text-destructive">Couldn&apos;t load this source: {loadError}</p>
+    );
   }
 
   if (!source) {
-    return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
+    return <p className="px-14 py-10 font-serif italic text-muted-foreground">Loading…</p>;
   }
 
   return (
-    <div className="flex h-full flex-col">
-      {activeTab === "reader" && (
-        <div className="h-1 shrink-0 bg-muted">
+    <div className="relative flex h-full flex-col">
+      {/* 2px read-progress line flush under the nav (Reader tab only). */}
+      <div className="h-0.5 shrink-0 bg-border">
+        {activeTab === "reader" && (
           <div
-            className="h-1 bg-accent transition-[width]"
+            className="h-0.5 bg-accent transition-[width]"
             style={{ width: `${Math.round(scrollPct * 100)}%` }}
           />
-        </div>
+        )}
+      </div>
+      {chatControls.collapsed && (
+        <Button onClick={chatControls.expand} className="absolute right-6 top-4 z-10 h-8 bg-background">
+          <ChatCircle size={14} /> Ask
+        </Button>
       )}
       <div
         ref={paneRef}
@@ -244,13 +256,19 @@ export function ReaderPane({
         onPointerDown={handlePaneInteract}
         onKeyDown={handlePaneInteract}
         tabIndex={-1}
-        className="@container flex-1 overflow-y-auto px-4 py-6 @min-[560px]:px-6"
+        className="@container flex-1 overflow-y-auto px-6 py-8 outline-none @min-[560px]:px-14 @min-[560px]:py-10"
       >
-        <h1 className="font-heading text-xl font-bold tracking-tight text-foreground @min-[480px]:text-2xl @min-[720px]:text-3xl">{source.title}</h1>
+        <h1 className="max-w-[620px] font-serif text-[1.875rem] font-medium leading-[1.15] tracking-tight text-foreground @min-[560px]:text-[2.625rem]">
+          {source.title}
+        </h1>
 
-        {source.analysis?.triage && <TriageCard triage={source.analysis.triage} />}
+        {source.analysis?.triage && (
+          <div className="max-w-[620px]">
+            <TriageStrip triage={source.analysis.triage} />
+          </div>
+        )}
 
-        {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+        {error && <p className="mt-4 text-[0.8125rem] text-destructive">{error}</p>}
 
         <div ref={contentRef}>
           {source.analysis ? (
@@ -264,14 +282,9 @@ export function ReaderPane({
               onTabChange={setActiveTab}
             />
           ) : (
-            <button
-              type="button"
-              onClick={handleAnalyze}
-              disabled={analyzing}
-              className="mt-6 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-on hover:bg-accent-hover disabled:opacity-50"
-            >
+            <Button variant="primary" onClick={handleAnalyze} disabled={analyzing} className="mt-6">
               {analyzing ? "Analyzing…" : "Analyze"}
-            </button>
+            </Button>
           )}
         </div>
       </div>

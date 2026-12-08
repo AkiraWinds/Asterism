@@ -1,12 +1,13 @@
 import { Claim } from "@/lib/api";
+import { Star } from "@/components/ui";
 import { AnalysisSectionError } from "./AnalysisSectionError";
 import { FeedbackControls } from "./FeedbackControls";
 import { useFeedback } from "@/lib/useFeedback";
 
 const TYPE_LABELS: Record<Claim["type"], string> = {
-  factual: "Factual",
-  opinion: "Opinion",
-  prediction: "Prediction",
+  factual: "factual",
+  opinion: "opinion",
+  prediction: "prediction",
 };
 
 export function ClaimsView({
@@ -29,28 +30,29 @@ export function ClaimsView({
   }
 
   if (claims.length === 0) {
-    return <p className="text-sm text-muted-foreground">No claims extracted.</p>;
+    return <p className="font-serif italic text-muted-foreground">No claims extracted.</p>;
   }
 
   return (
-    <ul className="flex flex-col gap-4">
+    <ul className="border-t border-border">
       {claims.map((claim) => (
-        <li key={claim.id} className="rounded-lg border border-border p-4">
-          <span className="mb-2 inline-block rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-            {TYPE_LABELS[claim.type]}
-          </span>
-          <p className="text-sm text-foreground">{claim.text}</p>
-          <blockquote className="mt-2 border-l-2 border-border pl-3 text-xs italic text-muted-foreground">
-            {claim.source_quote}
-          </blockquote>
-          <div className="mt-2">
-            <FeedbackControls
-              sourceId={sourceId}
-              kind="claim"
-              content={claim.source_quote}
-              existingFeedback={find("claim", undefined, claim.source_quote)}
-              onFeedbackChange={upsertLocal}
-            />
+        <li key={claim.id} className="flex gap-2.5 border-b border-border py-4">
+          <Star size={10} className="mt-[7px]" />
+          <div className="min-w-0 flex-1">
+            <p className="sc text-[0.75rem] font-medium text-muted-foreground">{TYPE_LABELS[claim.type]}</p>
+            <p className="mt-1 font-serif text-[1rem] leading-[1.5] text-foreground">{claim.text}</p>
+            <blockquote className="mt-2 border-l-2 border-accent pl-3 font-serif text-[0.9375rem] italic leading-[1.5] text-muted-foreground">
+              {claim.source_quote}
+            </blockquote>
+            <div className="mt-2">
+              <FeedbackControls
+                sourceId={sourceId}
+                kind="claim"
+                content={claim.source_quote}
+                existingFeedback={find("claim", undefined, claim.source_quote)}
+                onFeedbackChange={upsertLocal}
+              />
+            </div>
           </div>
         </li>
       ))}

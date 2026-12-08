@@ -294,14 +294,16 @@ export function SelectionToolbar({
 
   if (!position || !selectedText) return null;
 
+  // Ink pill (redesign 5.1): "Save highlight · Comment"; selecting text
+  // already attaches it to chat, so "Ask" lives in the chat composer.
   return (
     <div
       ref={toolbarRef}
-      className="fixed z-10 flex flex-col gap-1 rounded-md border border-border bg-card px-2 py-1 shadow-md"
+      className="fixed z-10 flex flex-col gap-1 rounded-full bg-foreground px-3 py-1.5 text-[0.75rem] text-background shadow-[var(--shadow-float)]"
       style={{ top: position.top, left: position.left }}
     >
       {commentMode ? (
-        <div className="flex gap-1">
+        <div className="flex items-center gap-2">
           <input
             type="text"
             autoFocus
@@ -311,39 +313,35 @@ export function SelectionToolbar({
               if (e.key === "Enter") handleSubmitComment();
             }}
             placeholder="Your note…"
-            className="rounded border border-border bg-transparent px-2 py-1 text-xs"
+            className="w-48 bg-transparent text-background outline-none placeholder:text-background/50"
           />
           <button
             type="button"
             onClick={handleSubmitComment}
             disabled={isSaving}
-            className="rounded px-2 py-1 text-xs text-foreground disabled:opacity-50"
+            className="font-medium disabled:opacity-50"
           >
             Save
           </button>
         </div>
       ) : (
-        <div className="flex gap-1">
-          <button
-            type="button"
-            onClick={handleSaveAsNote}
-            disabled={isSaving}
-            className="rounded px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
-          >
-            Save as note
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={handleSaveAsNote} disabled={isSaving} className="font-medium disabled:opacity-50">
+            Save highlight
           </button>
+          <span aria-hidden className="opacity-40">·</span>
           <button
             type="button"
             onClick={() => setCommentMode(true)}
             disabled={isSaving}
-            className="rounded px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
+            className="font-medium disabled:opacity-50"
           >
             Add comment
           </button>
         </div>
       )}
-      {saveError && <p className="px-2 text-xs text-destructive">{saveError}</p>}
-      {saveSuccessMessage && <p className="px-2 text-xs text-green-600 dark:text-green-400">{saveSuccessMessage}</p>}
+      {saveError && <p className="max-w-64 text-background/80">{saveError}</p>}
+      {saveSuccessMessage && <p className="text-background/80">✓ {saveSuccessMessage}</p>}
     </div>
   );
 }

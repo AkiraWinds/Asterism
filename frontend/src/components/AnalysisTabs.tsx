@@ -3,17 +3,18 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AnalysisResult } from "@/lib/api";
+import { TabsUnderline } from "@/components/ui";
 import { DigestView } from "./DigestView";
 import { CritiqueView } from "./CritiqueView";
 import { ClaimsView } from "./ClaimsView";
 
 export type AnalysisTab = "reader" | "digest" | "critique" | "claims";
 
-const TABS: { id: AnalysisTab; label: string }[] = [
-  { id: "reader", label: "Reader" },
-  { id: "digest", label: "Digest" },
-  { id: "critique", label: "Critique" },
-  { id: "claims", label: "Claims" },
+const TABS: { value: AnalysisTab; label: string }[] = [
+  { value: "reader", label: "Reader" },
+  { value: "digest", label: "Digest" },
+  { value: "critique", label: "Critique" },
+  { value: "claims", label: "Claims" },
 ];
 
 export function AnalysisTabs({
@@ -35,24 +36,12 @@ export function AnalysisTabs({
 }) {
   return (
     <div className="mt-6">
-      <div className="flex gap-1 border-b border-border">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onTabChange(tab.id)}
-            className={`px-3 py-2 text-sm font-medium ${
-              active === tab.id ? "border-b-2 border-accent text-accent" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <TabsUnderline tabs={TABS} value={active} onChange={onTabChange} />
 
-      <div className="mt-4">
+      {/* One reading column for every tab; no card box around the article. */}
+      <div className="mt-8 max-w-[620px]">
         {active === "reader" && (
-          <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none rounded-lg border border-border bg-card p-3 @min-[560px]:p-5 @min-[720px]:prose-base">
+          <div className="prose prose-paper max-w-none">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
           </div>
         )}

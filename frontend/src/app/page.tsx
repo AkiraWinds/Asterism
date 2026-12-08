@@ -10,6 +10,7 @@ import { LibraryColumn } from "@/components/LibraryColumn";
 import { ReaderPane } from "@/components/ReaderPane";
 import { ChatPanel } from "@/components/ChatPanel";
 import { WorkspaceLayout } from "@/components/WorkspaceLayout";
+import { Star } from "@/components/ui";
 
 export default function WorkspacePage() {
   const [sources, setSources] = useState<SourceSummary[]>([]);
@@ -54,10 +55,6 @@ export default function WorkspacePage() {
     handleSelect(source.id);
   }
 
-  function handleAdded(source: SourceSummary) {
-    setSources((prev) => [source, ...prev]);
-  }
-
   // Stable identity (useCallback, not a plain function) is required here:
   // this is passed to ReaderPane as `onMarkedRead`, which its dwell-timer
   // useCallback depends on, which its scroll-reset effect in turn depends
@@ -77,9 +74,10 @@ export default function WorkspacePage() {
 
   return (
     <WorkspaceLayout
+      autoCollapseChat={!selectedId}
       deleteError={
         deleteError && (
-          <p className="border-b border-border bg-red-50 p-2 text-xs text-destructive dark:bg-red-950/40">
+          <p className="border-b border-border py-2 pl-8 pr-5 text-[0.75rem] text-destructive">
             {deleteError}
           </p>
         )
@@ -91,7 +89,6 @@ export default function WorkspacePage() {
           onSelect={handleSelect}
           onDelete={handleDelete}
           onCreated={handleCreated}
-          onAdded={handleAdded}
         />
       }
       readerPane={
@@ -103,8 +100,9 @@ export default function WorkspacePage() {
             onHighlightCleared={handleHighlightCleared}
           />
         ) : (
-          <div className="flex h-full items-center justify-center p-6">
-            <p className="text-sm text-muted-foreground">Select an article to read</p>
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
+            <Star size={14} />
+            <p className="font-serif text-[1.125rem] italic text-muted-foreground">Pick something to read</p>
           </div>
         )
       }
@@ -112,13 +110,13 @@ export default function WorkspacePage() {
         selectedId ? (
           <ChatPanel
             sourceId={selectedId}
+            sourceTitle={sources.find((s) => s.id === selectedId)?.title}
             attachedHighlight={attachedHighlight}
             onClearAttachedHighlight={() => setAttachedHighlight(null)}
           />
         ) : (
-          <div className="flex h-full items-center justify-center p-6">
-            <p className="text-sm text-muted-foreground">Chat opens once you select an article</p>
-          </div>
+          // Collapsed automatically (autoCollapseChat) while nothing is selected.
+          <div />
         )
       }
     />

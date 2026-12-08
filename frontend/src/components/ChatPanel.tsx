@@ -11,16 +11,21 @@ import {
   saveHighlight,
   streamChatMessage,
 } from "@/lib/api";
-import { BookmarkSimple, Check, Plus, X } from "@phosphor-icons/react";
+import { ArrowUp, BookmarkSimple, CaretDown, CaretRight, Check, Plus, X } from "@phosphor-icons/react";
+import { Badge, FloatCard, cx } from "@/components/ui";
+import { useChatPanelControls } from "./WorkspaceLayout";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 export function ChatPanel({
   sourceId,
+  sourceTitle,
   attachedHighlight,
   onClearAttachedHighlight,
 }: {
   sourceId: string;
+  /** Used only for the composer placeholder ("Ask about {title}…"). */
+  sourceTitle?: string;
   attachedHighlight: string | null;
   onClearAttachedHighlight: () => void;
 }) {
@@ -39,6 +44,8 @@ export function ChatPanel({
   const [savingTurn, setSavingTurn] = useState<number | null>(null);
   const [saveErrors, setSaveErrors] = useState<Record<number, string>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
+  const { collapse } = useChatPanelControls();
 
   useEffect(() => {
     listConversations(sourceId)
@@ -155,89 +162,133 @@ export function ChatPanel({
     }
   }
 
+  const activeConversation = conversations.find((c) => c.id === activeId);
+
+  const markdownClass = "prose prose-paper prose-chat max-w-none";
+
   return (
-    <div className="flex h-full flex-col rounded-lg border border-border bg-card">
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-border px-2 py-2">
-        {conversations.map((c) => (
-          <div
-            key={c.id}
-            className={`group flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ${
-              c.id === activeId
-                ? "bg-accent text-accent-on"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
+    <div className="flex h-full flex-col">
+      <div className="shrink-0 pb-3 pl-6 pr-8 pt-6">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-serif text-[1.25rem] font-medium text-foreground">Ask this source</h2>
+          <button
+            type="button"
+            onClick={collapse}
+            aria-label="Collapse chat"
+            title="Collapse chat"
+            className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
           >
-            <button type="button" onClick={() => setActiveId(c.id)}>
-              {c.title}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeleteChat(c.id)}
-              aria-label={`Delete ${c.title}`}
-              className="opacity-0 group-hover:opacity-100"
-            >
-              <X size={12} weight="thin" />
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          onClick={handleNewChat}
-          aria-label="New chat"
-          title="New chat"
-          className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
-        >
-          <Plus size={12} weight="thin" />
-        </button>
+            <CaretRight size={16} />
+          </button>
+        </div>
+
+        {/* Conversation switcher: a quiet dropdown instead of a tab strip. */}
+        <div className="relative mt-1">
+          <button
+            type="button"
+            onClick={() => setThreadMenuOpen((v) => !v)}
+            aria-expanded={threadMenuOpen}
+            aria-haspopup="menu"
+            className="inline-flex items-center gap-1 text-[0.75rem] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {activeConversation?.title ?? "Main thread"} <CaretDown size={11} />
+          </button>
+          {threadMenuOpen && (
+            <FloatCard role="menu" className="absolute left-0 top-6 z-20 w-60 py-1.5">
+              {conversations.map((c) => (
+                <div key={c.id} className="group flex items-center gap-2 px-3 py-1.5 text-[0.8125rem]">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveId(c.id);
+                      setThreadMenuOpen(false);
+                    }}
+                    className={cx(
+                      "min-w-0 flex-1 truncate text-left",
+                      c.id === activeId ? "font-medium text-accent" : "text-foreground"
+                    )}
+                  >
+                    {c.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteChat(c.id)}
+                    aria-label={`Delete ${c.title}`}
+                    className="text-muted-foreground opacity-0 hover:text-destructive focus:opacity-100 group-hover:opacity-100"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+              <div className="mt-1 border-t border-border px-3 pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThreadMenuOpen(false);
+                    handleNewChat();
+                  }}
+                  className="inline-flex items-center gap-1.5 py-1 text-[0.8125rem] font-medium text-accent"
+                >
+                  <Plus size={12} /> New thread
+                </button>
+              </div>
+            </FloatCard>
+          )}
+        </div>
       </div>
 
-      <div className="@container flex-1 space-y-3 overflow-y-auto px-3 py-3 @min-[360px]:px-4">
-        {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+      <div className="flex-1 space-y-5 overflow-y-auto pb-4 pl-6 pr-8">
+        {loadError && <p className="text-[0.8125rem] text-destructive">{loadError}</p>}
         {turns.map((turn, i) =>
           turn.role === "user" ? (
-            <div key={i} className="text-right">
-              <p className="inline-block max-w-[92%] rounded-lg bg-accent px-2.5 py-1.5 text-sm text-accent-on @min-[360px]:max-w-[85%] @min-[360px]:px-3 @min-[360px]:py-2">{turn.content}</p>
+            <div key={i} className="flex justify-end pl-8">
+              <p className="rounded-[16px] rounded-br-sm bg-muted/70 px-4 py-2.5 text-[0.875rem] text-foreground">
+                {turn.content}
+              </p>
             </div>
           ) : (
-            <div key={i} className="group text-left">
-              <div className="prose prose-sm prose-neutral dark:prose-invert inline-block max-w-[92%] rounded-lg bg-muted px-2.5 py-1.5 text-foreground @min-[360px]:max-w-[85%] @min-[360px]:px-3 @min-[360px]:py-2">
+            <div key={i} className="group">
+              <div className={markdownClass}>
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{turn.content}</ReactMarkdown>
               </div>
-              <div className="mt-1 flex items-center gap-2">
-                {turn.truncated && <p className="text-xs text-destructive">Response interrupted</p>}
+              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[0.75rem]">
+                {turn.truncated && <p className="text-muted-foreground">Response interrupted</p>}
                 {!turn.truncated && turn.content && (
                   <button
                     type="button"
                     onClick={() => handleSaveAsNote(i, turn.content)}
                     disabled={savingTurn === i || savedTurns.has(i)}
-                    className={`flex items-center gap-1 rounded px-1 text-xs transition-opacity ${
-                      savedTurns.has(i) || savingTurn === i ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                    } ${savedTurns.has(i) ? "text-green-600 dark:text-green-400" : "text-muted-foreground hover:text-foreground"}`}
+                    className={cx(
+                      "flex items-center gap-1 transition-opacity duration-150",
+                      savedTurns.has(i) || savingTurn === i ? "opacity-100" : "opacity-0 focus:opacity-100 group-hover:opacity-100",
+                      savedTurns.has(i) ? "text-accent" : "text-muted-foreground hover:text-foreground"
+                    )}
                   >
                     {savedTurns.has(i) ? (
                       <>
-                        <Check size={12} weight="thin" /> Saved
+                        <Check size={12} /> Saved to highlights
                       </>
                     ) : (
                       <>
-                        <BookmarkSimple size={12} weight="thin" /> {savingTurn === i ? "Saving…" : "Save as note"}
+                        <BookmarkSimple size={12} /> {savingTurn === i ? "Saving…" : "Save to highlights"}
                       </>
                     )}
                   </button>
                 )}
-                {saveErrors[i] && <p className="text-xs text-destructive">{saveErrors[i]}</p>}
+                {saveErrors[i] && <p className="text-destructive">{saveErrors[i]}</p>}
               </div>
             </div>
           )
         )}
         {sending && (
-          <div className="text-left">
+          <div>
             {streamingText ? (
-              <div className="prose prose-sm prose-neutral dark:prose-invert inline-block max-w-[92%] rounded-lg bg-muted px-2.5 py-1.5 text-foreground @min-[360px]:max-w-[85%] @min-[360px]:px-3 @min-[360px]:py-2">
+              <div className={markdownClass}>
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingText}</ReactMarkdown>
               </div>
             ) : (
-              <p className="inline-flex items-center gap-1 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+              <p className="inline-flex items-center gap-1 py-2 text-muted-foreground" aria-label="Thinking">
                 <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
                 <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
                 <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" />
@@ -248,44 +299,36 @@ export function ChatPanel({
         <div ref={bottomRef} />
       </div>
 
-      {attachedHighlight && (
-        <div className="mx-3 mb-2 flex items-start justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-          <span>
-            Attached: &quot;{attachedHighlight.slice(0, 80)}
-            {attachedHighlight.length > 80 ? "…" : ""}&quot;
-          </span>
+      <div className="shrink-0 space-y-2.5 border-t border-border pb-5 pl-6 pr-8 pt-3">
+        {attachedHighlight && (
+          <Badge onRemove={onClearAttachedHighlight}>
+            Highlight · &ldquo;{attachedHighlight.slice(0, 60)}
+            {attachedHighlight.length > 60 ? "…" : ""}&rdquo;
+          </Badge>
+        )}
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSend();
+            }}
+            placeholder={sourceTitle ? `Ask about ${sourceTitle}…` : "Ask about this source…"}
+            aria-label="Message"
+            disabled={sending}
+            className="min-w-0 flex-1 bg-transparent py-2 text-[0.875rem] text-foreground outline-none placeholder:text-muted-foreground"
+          />
           <button
             type="button"
-            onClick={onClearAttachedHighlight}
-            aria-label="Dismiss attached highlight"
-            title="Dismiss attached highlight"
-            className="shrink-0 rounded px-1 text-muted-foreground hover:text-foreground"
+            onClick={handleSend}
+            disabled={sending || !input.trim()}
+            aria-label="Send"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-on transition-colors hover:bg-accent-hover disabled:opacity-40"
           >
-            <X size={12} weight="thin" />
+            <ArrowUp size={15} weight="bold" />
           </button>
         </div>
-      )}
-
-      <div className="flex gap-2 border-t border-border p-3">
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleSend();
-          }}
-          placeholder="Ask about this source…"
-          disabled={sending}
-          className="flex-1 rounded-md border border-border bg-transparent px-3 py-2 text-sm text-foreground"
-        />
-        <button
-          type="button"
-          onClick={handleSend}
-          disabled={sending || !input.trim()}
-          className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-on hover:bg-accent-hover disabled:opacity-50"
-        >
-          {sending ? "…" : "Send"}
-        </button>
       </div>
     </div>
   );
