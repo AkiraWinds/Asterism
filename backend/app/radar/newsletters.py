@@ -19,6 +19,7 @@ import email
 import imaplib
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.message import Message
 from email.utils import parseaddr, parsedate_to_datetime
@@ -39,7 +40,11 @@ IMAP_HOST = "imap.gmail.com"
 # from the last successful fetch's date (see refresh_radar for when that
 # advances), so a few skipped days (laptop asleep) or a failed refresh still
 # get picked up.
-FIRST_RUN_LOOKBACK_DAYS = 3
+FIRST_RUN_LOOKBACK_DAYS = 1
+# Newsletters read in parallel. Each is one independent provider call (a CLI
+# subprocess or an API request); a handful at once cuts a refresh several
+# times over without tripping provider rate limits.
+EXTRACTION_WORKERS = 6
 MAX_EMAIL_CHARS = 30000
 
 
@@ -193,29 +198,36 @@ def fetch_newsletter_items(source: dict, data_root: Path, provider: Provider) ->
     except ValueError as exc:
         raise NewsletterFetchError(str(exc)) from exc
 
-    items = []
-    for msg in _fetch_messages(address, app_password, label, _since(source)):
-        display_name, sender_address = parseaddr(msg.get("From", ""))
-        newsletter_name = display_name or sender_address or "newsletter"
-        published_at = None
-        try:
-            published_at = parsedate_to_datetime(msg["Date"]).astimezone(timezone.utc).isoformat()
-        except (TypeError, ValueError):
-            pass
+    messages = _fetch_messages(address, app_password, label, _since(source))
+    # One provider call per newsletter is the slow part of a refresh (tens of
+    # seconds each with a CLI provider), and the calls are independent, so
+    # they run side by side. map() keeps the label's order.
+    with ThreadPoolExecutor(max_workers=EXTRACTION_WORKERS) as pool:
+        per_message = pool.map(lambda msg: _newsletter_items(provider, msg), messages)
+        return [item for items in per_message for item in items]
 
-        try:
-            stories = extract_stories(provider, newsletter_name, _email_to_text(msg))
-        except NewsletterFetchError as exc:
-            logger.warning("Radar newsletter skipped from=%s error=%s", newsletter_name, exc)
-            continue
 
-        for story in stories:
-            items.append(
-                {
-                    "url": story["url"],
-                    "title": story["title"],
-                    "summary": f"via {newsletter_name}: {story['blurb']}" if story["blurb"] else f"via {newsletter_name}",
-                    "published_at": published_at,
-                }
-            )
-    return items
+def _newsletter_items(provider: Provider, msg: Message) -> list[dict]:
+    display_name, sender_address = parseaddr(msg.get("From", ""))
+    newsletter_name = display_name or sender_address or "newsletter"
+    published_at = None
+    try:
+        published_at = parsedate_to_datetime(msg["Date"]).astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        pass
+
+    try:
+        stories = extract_stories(provider, newsletter_name, _email_to_text(msg))
+    except NewsletterFetchError as exc:
+        logger.warning("Radar newsletter skipped from=%s error=%s", newsletter_name, exc)
+        return []
+
+    return [
+        {
+            "url": story["url"],
+            "title": story["title"],
+            "summary": f"via {newsletter_name}: {story['blurb']}" if story["blurb"] else f"via {newsletter_name}",
+            "published_at": published_at,
+        }
+        for story in stories
+    ]

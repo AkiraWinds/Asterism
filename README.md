@@ -99,7 +99,7 @@ Radar can also read the newsletters you subscribe to. Each email is read by your
    ```
 4. In the Radar tab's feed sources, add one with the URL `gmail:Newsletters` (the part after `gmail:` is the label name; non-English names like `gmail:订阅` work too).
 
-Radar opens the label read-only and never marks mail as read. The first refresh looks back 3 days; later refreshes pick up from the last successful one, so a failed refresh (bad password, bad embeddings key) doesn't skip any mail. Each newsletter costs one provider call, so a refresh with many newsletters takes a few minutes.
+Radar opens the label read-only and never marks mail as read. The first refresh looks back 1 day; later refreshes pick up from the last successful one, so a failed refresh (bad password, bad embeddings key) doesn't skip any mail. Each newsletter costs one provider call; they run several at a time, but a label that also catches shop or job-alert mail still spends a call on each of those.
 
 **Paywalls**: when an article can't be fetched, or the page extracts to less text than the excerpt (a subscriber teaser), Radar judges the item from its excerpt instead — the newsletter blurb or RSS summary — and says so in the item's reasoning. To read one of those, open it in your browser where you're logged in and save it with the browser extension below.
 

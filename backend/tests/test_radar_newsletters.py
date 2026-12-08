@@ -1,4 +1,5 @@
 import json
+import threading
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -103,16 +104,52 @@ def test_fetch_newsletter_items_turns_each_story_into_an_item(tmp_path: Path, mo
     assert "[agents that remember](https://news.example.com/agents)" in provider.prompts[0]
 
 
+class _ByNewsletterProvider(Provider):
+    """Answers by which newsletter the prompt is about, since newsletters
+    are read in parallel and calls arrive in no fixed order."""
+
+    def __init__(self, answers: dict[str, str]):
+        self.answers = answers
+
+    def complete(self, prompt: str) -> str:
+        return next(answer for name, answer in self.answers.items() if f'("{name}")' in prompt)
+
+
+def _from(sender: str) -> EmailMessage:
+    msg = _newsletter()
+    msg.replace_header("From", sender)
+    return msg
+
+
 def test_one_unreadable_newsletter_is_skipped_not_fatal(tmp_path: Path, monkeypatch):
     _config(tmp_path)
-    monkeypatch.setattr(newsletters, "_fetch_messages", lambda *a: [_newsletter(), _newsletter()])
-    # First newsletter: every attempt returns garbage. Second: valid.
-    bad = ["not json"] * newsletters.MAX_ATTEMPTS
-    good = ['{"stories": [{"title": "B", "url": "https://news.example.com/b", "blurb": ""}]}']
-    items = fetch_newsletter_items({"url": "gmail:Newsletters"}, tmp_path, _Provider(bad + good))
+    monkeypatch.setattr(newsletters, "_fetch_messages", lambda *a: [_from("Bad <a@x.com>"), _from("Good <b@x.com>")])
+    provider = _ByNewsletterProvider(
+        {"Bad": "not json", "Good": '{"stories": [{"title": "B", "url": "https://news.example.com/b", "blurb": ""}]}'}
+    )
+    items = fetch_newsletter_items({"url": "gmail:Newsletters"}, tmp_path, provider)
 
     assert [i["url"] for i in items] == ["https://news.example.com/b"]
-    assert items[0]["summary"] == "via Morning Brief"
+    assert items[0]["summary"] == "via Good"
+
+
+def test_newsletters_are_read_in_parallel_and_keep_label_order(tmp_path: Path, monkeypatch):
+    # Every call waits at a barrier for all the others, so this only
+    # finishes if the provider calls really overlap.
+    names = ["One", "Two", "Three"]
+    barrier = threading.Barrier(len(names), timeout=5)
+
+    class _Overlapping(Provider):
+        def complete(self, prompt: str) -> str:
+            barrier.wait()
+            name = next(n for n in names if f'("{n}")' in prompt)
+            return json.dumps({"stories": [{"title": name, "url": f"https://news.example.com/{name}", "blurb": ""}]})
+
+    _config(tmp_path)
+    monkeypatch.setattr(newsletters, "_fetch_messages", lambda *a: [_from(f"{n} <{n}@x.com>") for n in names])
+    items = fetch_newsletter_items({"url": "gmail:Newsletters"}, tmp_path, _Overlapping())
+
+    assert [i["title"] for i in items] == names
 
 
 def test_missing_gmail_credentials_is_a_source_level_error(tmp_path: Path):
