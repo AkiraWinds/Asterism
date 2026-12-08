@@ -2,32 +2,44 @@
 @plugin "@tailwindcss/typography";
 
 :root {
-  --app-background: #FAF9FC;
-  --app-foreground: #1E1B2E;
-  --app-card: #FFFFFF;
-  --app-border: #EDE9F5;
-  --app-muted: #F1EEF8;
-  --app-muted-foreground: #71717A;
-  --app-accent: #8B5CF6;
-  --app-accent-secondary: #C4B5FD;
-  --app-accent-hover: #7C3AED;
-  --app-accent-on: #FFFFFF;
-  --app-destructive: #DC2626;
+  /* Editorial paper (light, primary theme) */
+  --app-background: #F7F3EC;        /* warm paper */
+  --app-card: #FBF8F2;              /* raised surface: floating cards, popovers */
+  --app-foreground: #1C1A17;        /* ink */
+  --app-muted-foreground: #857D71;  /* secondary text, labels, meta */
+  --app-border: #E4DDD0;            /* every hairline divider */
+  --app-muted: #ECE6D2;             /* highlight / user chat bubble / subtle fills */
+  --app-accent: #2F2A7A;            /* deep indigo: selection, primary actions, star mark only */
+  --app-accent-soft: rgba(47, 42, 122, 0.08);
+  --app-accent-secondary: #8E89C2;  /* rarely: focus rings, secondary indigo tints */
+  --app-accent-hover: #241F63;
+  --app-accent-on: #F7F3EC;         /* text on indigo */
+  --app-destructive: #B3261E;
+
+  --radius-sm: 8px;
+  --radius-md: 10px;   /* cards */
+  --radius-lg: 16px;   /* chat bubbles */
+  --radius-pill: 999px;/* chips, buttons, segmented controls */
+
+  --shadow-float: 0 6px 24px rgba(28, 26, 23, 0.06);
 }
 
+/* Dark mode: NOT designed yet. Proposed "ink paper" counterpart so the OS
+   dark setting doesn't break; keep it until a dark look is designed. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --app-background: #14121F;
-    --app-foreground: #EDE9F5;
-    --app-card: #1C1830;
-    --app-border: #2E2748;
-    --app-muted: #241F3D;
-    --app-muted-foreground: #A8A2B8;
-    --app-accent: #A78BFA;
-    --app-accent-secondary: #8B5CF6;
-    --app-accent-hover: #8B5CF6;
-    --app-accent-on: #14121F;
-    --app-destructive: #F87171;
+    --app-background: #17150F;
+    --app-card: #1F1C16;
+    --app-foreground: #EDE7DA;
+    --app-muted-foreground: #9C9384;
+    --app-border: #2E2A22;
+    --app-muted: #2A261D;
+    --app-accent: #A9A3F0;
+    --app-accent-soft: rgba(169, 163, 240, 0.10);
+    --app-accent-secondary: #6F69B8;
+    --app-accent-hover: #C2BDF6;
+    --app-accent-on: #17150F;
+    --app-destructive: #F2867E;
   }
 }
 
@@ -39,43 +51,40 @@
   --color-muted: var(--app-muted);
   --color-muted-foreground: var(--app-muted-foreground);
   --color-accent: var(--app-accent);
+  --color-accent-soft: var(--app-accent-soft);
   --color-accent-secondary: var(--app-accent-secondary);
   --color-accent-hover: var(--app-accent-hover);
   --color-accent-on: var(--app-accent-on);
   --color-destructive: var(--app-destructive);
   --font-sans: var(--font-inter);
-  --font-heading: var(--font-familjen);
+  --font-serif: var(--font-newsreader);
+  --font-heading: var(--font-newsreader); /* keeps existing font-heading classes working */
   --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: var(--color-background);
   color: var(--color-foreground);
-  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
 
-/* Draggable divider between workspace panels (Library/Reader/Chat) — see
-   docs/superpowers/specs/2026-08-21-resizable-panels-design.md. Unstyled by
-   default from react-resizable-panels, so this gives it a visible bar with
-   a hover/drag affordance in both themes. */
+/* Letter-spaced small caps for every label ("score", "drawn from", "boost topics") */
+.sc {
+  font-variant: small-caps;
+  text-transform: lowercase;
+  letter-spacing: 0.08em;
+}
+
+/* Highlight colour for saved/selected passages */
+::selection { background: var(--color-muted); }
+mark { background: var(--color-muted); color: inherit; padding: 0 2px; }
+
+/* Resizable panel separators: hairline, indigo on hover/drag (keep existing behaviour) */
 .workspace-resize-handle {
-  position: relative;
-  width: 1px;
-  flex-shrink: 0;
-  background: var(--color-border);
-  transition: background-color 0.15s ease;
+  position: relative; width: 1px; flex-shrink: 0;
+  background: var(--color-border); transition: background-color .15s ease;
 }
-
 .workspace-resize-handle:hover,
 .workspace-resize-handle[data-separator="active"],
-.workspace-resize-handle[data-separator="focus"] {
-  background: var(--color-accent);
-}
-
-/* Widen the actual hit target beyond the 1px visible bar without widening
-   the bar itself, so the handle is easy to grab. */
-.workspace-resize-handle::before {
-  content: "";
-  position: absolute;
-  inset: 0 -4px;
-}
+.workspace-resize-handle[data-separator="focus"] { background: var(--color-accent); }
+.workspace-resize-handle::before { content: ""; position: absolute; inset: 0 -4px; }
