@@ -128,6 +128,29 @@ def load_brave_api_key(data_root: Path) -> str | None:
     return data.get("brave_api_key") or None
 
 
+def load_gmail_credentials(data_root: Path) -> tuple[str, str]:
+    """(address, app_password) for Radar's Gmail newsletter source, from
+    config.json's optional "gmail" block: {"address": "...", "app_password": "..."}.
+    Only required once a `gmail:` feed source exists, so a missing block
+    raises ConfigError for that source alone rather than at startup. The app
+    password is a Google App Password (Google Account > Security > App
+    passwords), never the account password; it stays in config.json beside
+    the other local keys and is never logged.
+    """
+    config_path = data_root / "config.json"
+    try:
+        data = json.loads(config_path.read_text()) if config_path.exists() else {}
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"config.json is not valid JSON: {exc}") from exc
+    gmail = data.get("gmail") or {}
+    address, app_password = gmail.get("address"), gmail.get("app_password")
+    if not address or not app_password:
+        raise ConfigError(
+            "config.json must set gmail.address and gmail.app_password to read newsletters from Gmail"
+        )
+    return address, app_password
+
+
 FONT_SCALE_MIN = 0.85
 FONT_SCALE_MAX = 1.3
 FONT_SCALE_DEFAULT = 1.0

@@ -76,7 +76,7 @@ Per-source streaming chat (SSE), with multiple named conversations per source an
 
 A daily-refreshable feed of RSS-sourced recommendations, ranked by relevance (concept-graph embedding similarity + LLM judgment against your saved boost topics) and quality (judged from full article text, not a hardcoded per-source trust score) — kept as two separate scores, never averaged. One click adds an item straight into your library; dismiss drops it. Feed sources and boost topics are fully user-editable (add/delete), seeded with a couple of defaults on first run.
 
-Refresh manually from the `/radar` page, or schedule it via launchd (macOS):
+Refresh manually from the Radar tab of the workspace, or schedule it via launchd (macOS):
 
 ```bash
 cp backend/scripts/com.asterism.radar-refresh.plist.template ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
@@ -86,6 +86,22 @@ launchctl load ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
 ```
 
 Runs once daily (default 08:00, edit `StartCalendarInterval` in the plist to change it). Unlike cron, launchd fires a missed run on next wake if the machine was asleep at the scheduled time. Output/errors land in `~/Library/Logs/asterism-radar-refresh.log`. The same template pattern can be copied for `backend/scripts/wiki_compile.py`.
+
+#### Email newsletters as a Radar source
+
+Radar can also read the newsletters you subscribe to. Each email is read by your configured provider, which lists the stories it links to (skipping sponsors, social and account links); every story becomes a Radar candidate with the newsletter's own blurb as its summary, ranked exactly like RSS items.
+
+1. In Gmail, create a label (e.g. `Newsletters`) and a filter that applies it to your newsletters. Searching for `unsubscribe` matches nearly all of them (tick "Also apply filter to matching conversations" to label existing mail); match by sender instead if that pulls in shop or job-alert mail.
+2. Turn on 2-Step Verification and create an App Password (https://myaccount.google.com/apppasswords): a 16-letter code, not your Gmail password. IMAP is on by default in current Gmail.
+3. Add the credentials to `config.json`:
+   ```json
+   "gmail": { "address": "you@gmail.com", "app_password": "abcd efgh ijkl mnop" }
+   ```
+4. In the Radar tab's feed sources, add one with the URL `gmail:Newsletters` (the part after `gmail:` is the label name; non-English names like `gmail:订阅` work too).
+
+Radar opens the label read-only and never marks mail as read. The first refresh looks back 1 day; later refreshes pick up from the last successful one, so a failed refresh (bad password, bad embeddings key) doesn't skip any mail. Each newsletter costs one provider call; they run several at a time, but a label that also catches shop or job-alert mail still spends a call on each of those.
+
+**Paywalls**: when an article can't be fetched, or the page extracts to less text than the excerpt (a subscriber teaser), Radar judges the item from its excerpt instead — the newsletter blurb or RSS summary — and says so in the item's reasoning. To read one of those, open it in your browser where you're logged in and save it with the browser extension below.
 
 ### Browser extension
 
