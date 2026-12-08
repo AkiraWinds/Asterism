@@ -10,6 +10,7 @@ from app.radar_store.store import (
     list_feed_sources,
     list_new_radar_items,
     radar_db_path,
+    update_feed_source_fetch_status,
 )
 
 
@@ -224,7 +225,8 @@ def test_refresh_radar_persists_below_floor_items_as_rejected(tmp_path: Path, mo
 
 def test_refresh_radar_persists_per_item_judge_failures_as_rejected(tmp_path: Path, monkeypatch):
     """A per-item content-fetch/judgment failure (e.g. a host that blocks
-    automated requests, confirmed live against openai.com) must still be
+    automated requests, confirmed live against openai.com) on an item with
+    no excerpt to fall back on must still be
     written to radar_items (status='rejected') so it enters the cross-run
     dedup set — otherwise the same permanently-failing URL is re-fetched,
     re-embedded, and re-blocked on every future refresh forever."""
@@ -233,7 +235,7 @@ def test_refresh_radar_persists_per_item_judge_failures_as_rejected(tmp_path: Pa
 
     monkeypatch.setattr(
         "app.radar.pipeline.fetch_feed_items",
-        lambda url: [{"url": "https://blocking.example.com/post", "title": "A Post", "summary": "About agents.", "published_at": None}],
+        lambda url: [{"url": "https://blocking.example.com/post", "title": "A Post", "summary": "", "published_at": None}],
     )
     monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
     monkeypatch.setattr(
@@ -291,3 +293,149 @@ def test_refresh_radar_judge_provider_missing_error_isolated_to_source(tmp_path:
     assert summary["Misconfigured Source"]["new"] == 0
     assert summary["Good Source"]["error"] is None
     assert summary["Good Source"]["new"] == 1
+
+
+def _excerpt_setup(tmp_path: Path, monkeypatch, judged: list):
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Paywalled Source", "https://paper.example.com/rss", "2026-08-02T00:00:00+00:00")
+    monkeypatch.setattr(
+        "app.radar.pipeline.fetch_feed_items",
+        lambda url: [{"url": "https://paper.example.com/story", "title": "A Story", "summary": "A long excerpt about agent memory architectures.", "published_at": None}],
+    )
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    monkeypatch.setattr(
+        "app.radar.pipeline.coarse_filter",
+        lambda graph_db_path, api_key, items, boost_terms, top_n=20, **_kwargs: ([{**i, "_coarse_score": 0.9} for i in items], []),
+    )
+
+    def _judge(provider, text, source_name, terms):
+        judged.append(text)
+        return {"relevance_score": 0.8, "quality_score": 0.6, "reasoning": "On topic."}
+
+    monkeypatch.setattr("app.radar.pipeline.judge_item", _judge)
+    return db_path
+
+
+def test_refresh_radar_judges_excerpt_when_article_fetch_fails(tmp_path: Path, monkeypatch):
+    judged = []
+    db_path = _excerpt_setup(tmp_path, monkeypatch, judged)
+
+    def _fetch_url(url):
+        raise RuntimeError("403 Forbidden")
+
+    monkeypatch.setattr("app.radar.pipeline.fetch_url", _fetch_url)
+
+    summary = refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert summary["Paywalled Source"]["new"] == 1
+    assert judged == ["A Story\n\nA long excerpt about agent memory architectures."]
+    [item] = list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")
+    assert item["reasoning"].endswith("likely a paywall.)")
+
+
+def test_refresh_radar_judges_excerpt_when_page_is_a_teaser(tmp_path: Path, monkeypatch):
+    judged = []
+    _excerpt_setup(tmp_path, monkeypatch, judged)
+    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>Subscribe</html>")
+    monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "Subscribe to read.")
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert judged == ["A Story\n\nA long excerpt about agent memory architectures."]
+
+
+def test_refresh_radar_judges_full_text_when_page_opens(tmp_path: Path, monkeypatch):
+    judged = []
+    db_path = _excerpt_setup(tmp_path, monkeypatch, judged)
+    full = "Full article body. " * 20
+    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>...</html>")
+    monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: full)
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert judged == [full]
+    [item] = list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")
+    assert item["reasoning"] == "On topic."
+
+
+def test_refresh_radar_reads_gmail_sources_with_newsletter_fetcher(tmp_path: Path, monkeypatch):
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "g1", "Newsletters", "gmail:Newsletters", "2026-08-02T00:00:00+00:00")
+    seen = {}
+
+    def _newsletters(source, data_root, provider):
+        seen["url"] = source["url"]
+        return [{"url": "https://news.example.com/a", "title": "A", "summary": "via Brief: blurb", "published_at": None}]
+
+    def _rss(url):
+        raise AssertionError("gmail: sources must not go through the RSS fetcher")
+
+    monkeypatch.setattr("app.radar.pipeline.fetch_newsletter_items", _newsletters)
+    monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", _rss)
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    monkeypatch.setattr(
+        "app.radar.pipeline.coarse_filter",
+        lambda graph_db_path, api_key, items, boost_terms, top_n=20, **_kwargs: ([], [{**i, "_coarse_score": 0.1} for i in items]),
+    )
+
+    summary = refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert seen["url"] == "gmail:Newsletters"
+    assert summary["Newsletters"] == {"fetched": 1, "new": 0, "error": None}
+
+
+def _last_fetched_at(db_path: Path, source_id: str):
+    return next(s for s in list_feed_sources(db_path) if s["id"] == source_id)["last_fetched_at"]
+
+
+def test_refresh_radar_failed_fetch_keeps_last_fetched_at(tmp_path: Path, monkeypatch):
+    # The Gmail source reads mail since last_fetched_at, so a failed fetch
+    # advancing it would silently skip the mail that arrived meanwhile.
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Src", "https://a.example.com/rss", "2026-08-02T00:00:00+00:00")
+    update_feed_source_fetch_status(db_path, "s1", status="ok", error=None, fetched_at="2026-12-01T08:00:00+00:00")
+
+    def _fetch(url):
+        raise FeedFetchError("bad login")
+
+    monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", _fetch)
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    source = next(s for s in list_feed_sources(db_path) if s["id"] == "s1")
+    assert source["last_fetch_status"] == "error"
+    assert source["last_fetched_at"] == "2026-12-01T08:00:00+00:00"
+
+
+def test_refresh_radar_coarse_filter_failure_keeps_last_fetched_at(tmp_path: Path, monkeypatch):
+    # Fetched items never reach ranking when the coarse filter fails (e.g. a
+    # bad embeddings key), so the next run has to fetch them again.
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Src", "https://a.example.com/rss", "2026-08-02T00:00:00+00:00")
+    update_feed_source_fetch_status(db_path, "s1", status="ok", error=None, fetched_at="2026-12-01T08:00:00+00:00")
+
+    def _coarse_filter(*a, **k):
+        raise RuntimeError("401 invalid api key")
+
+    monkeypatch.setattr(
+        "app.radar.pipeline.fetch_feed_items",
+        lambda url: [{"url": "https://a.example.com/p", "title": "P", "summary": "", "published_at": None}],
+    )
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    monkeypatch.setattr("app.radar.pipeline.coarse_filter", _coarse_filter)
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert _last_fetched_at(db_path, "s1") == "2026-12-01T08:00:00+00:00"
+
+
+def test_refresh_radar_advances_last_fetched_at_once_items_reach_ranking(tmp_path: Path, monkeypatch):
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Src", "https://a.example.com/rss", "2026-08-02T00:00:00+00:00")
+    update_feed_source_fetch_status(db_path, "s1", status="ok", error=None, fetched_at="2026-12-01T08:00:00+00:00")
+
+    monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", lambda url: [])
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    monkeypatch.setattr("app.radar.pipeline.coarse_filter", lambda *a, **k: ([], []))
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert _last_fetched_at(db_path, "s1") > "2026-12-01T08:00:00+00:00"
