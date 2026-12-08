@@ -4,7 +4,7 @@ import openai
 
 from app.providers.base import Provider, ProviderConfigError, ProviderError
 
-MODEL = "gpt-4o"
+MODEL = "gpt-6-luna"
 
 
 class OpenAiApiProvider(Provider):
