@@ -43,6 +43,21 @@ export default function GraphPage() {
     };
   }, [graphVersion]);
 
+  // Deep link from the wiki ("View in graph →"): /graph?concept=<id> selects
+  // that concept once the graph has loaded. Read from window.location rather
+  // than useSearchParams so the page can stay statically rendered (same
+  // approach as the workspace's ?source= deep link).
+  const [deepLinkId, setDeepLinkId] = useState<string | null>(null);
+  useEffect(() => {
+    setDeepLinkId(new URLSearchParams(window.location.search).get("concept"));
+  }, []);
+  useEffect(() => {
+    if (!graph || !deepLinkId) return;
+    const node = graph.nodes.find((n) => n.id === deepLinkId);
+    if (node) setSelectedNode(node);
+    setDeepLinkId(null);
+  }, [graph, deepLinkId]);
+
   const counts = useMemo(() => {
     if (!graph) return null;
     return {

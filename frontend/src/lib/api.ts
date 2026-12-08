@@ -558,3 +558,21 @@ export async function updatePreferences(fontScale: number): Promise<Preferences>
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to save preferences"));
   return res.json();
 }
+
+// A concept gets a wiki page once it has this many linked sources (or is
+// marked golden). Mirrors backend/app/wiki/selection.py, for explanatory copy.
+export const WIKI_MIN_SOURCES = 3;
+
+export interface WikiCompileSummary {
+  pages_updated: number;
+  pages_new: number;
+  orphans_flagged: number;
+  errors: { concept_id: string; message: string }[];
+}
+
+// Runs a full wiki compile (LLM-backed, can take a while).
+export async function compileWiki(): Promise<WikiCompileSummary> {
+  const res = await fetch(`${BACKEND_URL}/wiki/compile`, { method: "POST" });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to compile wiki"));
+  return res.json();
+}
