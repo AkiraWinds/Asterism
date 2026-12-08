@@ -204,7 +204,7 @@ export function WikiView({ slug }: { slug: string | null }) {
         <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
           <Star size={14} />
           <p className="font-serif text-[1.25rem] italic text-muted-foreground">No wiki yet. Compile it from your graph.</p>
-          <Button onClick={handleCompile} disabled={compiling}>
+          <Button variant="primary" onClick={handleCompile} disabled={compiling}>
             {compiling ? "Compiling…" : "Compile now"}
           </Button>
         </div>
