@@ -558,3 +558,11 @@ export async function updatePreferences(fontScale: number): Promise<Preferences>
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to save preferences"));
   return res.json();
 }
+
+// Runs a full wiki compile (LLM-backed, can take a while). The response is
+// the backend's run summary; callers only need to know it finished.
+export async function compileWiki(): Promise<unknown> {
+  const res = await fetch(`${BACKEND_URL}/wiki/compile`, { method: "POST" });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to compile wiki"));
+  return res.json();
+}

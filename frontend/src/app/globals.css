@@ -141,3 +141,18 @@ mark { background: var(--color-muted); color: inherit; padding: 0 2px; }
 }
 .prose-chat > :first-child { margin-top: 0; }
 .prose-chat > :last-child { margin-bottom: 0; }
+
+/* Wiki article (handoff 5.4): reader prose plus indigo-underlined concept
+   links and numbered citations as small indigo superscripts. */
+.prose-wiki :where(a):not(:where(.not-prose *)) {
+  color: var(--color-accent);
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+.prose-wiki :where(sup):not(:where(.not-prose *)) {
+  font-size: 0.68em;
+  color: var(--color-accent);
+}
+.prose-wiki :where(sup a):not(:where(.not-prose *)) {
+  text-decoration: none;
+}
