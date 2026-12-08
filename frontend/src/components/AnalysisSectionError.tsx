@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui";
+
+// Quiet failure line + Retry, no red box (redesign section 6).
 export function AnalysisSectionError({
   message,
   onRetry,
@@ -8,16 +11,11 @@ export function AnalysisSectionError({
   retrying: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-      <p>This section failed to analyze: {message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        disabled={retrying}
-        className="mt-2 rounded-md border border-red-300 px-3 py-1 text-xs font-medium hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:hover:bg-red-900"
-      >
+    <div className="flex flex-wrap items-center gap-3 py-2">
+      <p className="text-[0.8125rem] text-destructive">This section failed to analyze: {message}</p>
+      <Button onClick={onRetry} disabled={retrying} className="h-8">
         {retrying ? "Retrying…" : "Retry"}
-      </button>
+      </Button>
     </div>
   );
 }

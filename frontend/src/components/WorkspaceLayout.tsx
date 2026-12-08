@@ -1,13 +1,15 @@
 "use client";
 
-import { ReactNode } from "react";
-import { Panel, Group, Separator, useDefaultLayout } from "react-resizable-panels";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Panel, Group, Separator, useDefaultLayout, usePanelRef } from "react-resizable-panels";
 
 interface WorkspaceLayoutProps {
   deleteError?: ReactNode;
   libraryColumn: ReactNode;
   readerPane: ReactNode;
   chatPanel: ReactNode;
+  /** When true (no source selected) the chat column collapses itself; it re-expands once this turns false. */
+  autoCollapseChat?: boolean;
 }
 
 // Guards every localStorage access so a corrupted/tampered stored value (or
@@ -36,48 +38,92 @@ const safeStorage = {
   },
 };
 
+// Lets the chat header's chevron collapse the chat column and the reader's
+// "Ask" button bring it back, without threading callbacks through page.tsx.
+interface ChatPanelControls {
+  collapsed: boolean;
+  collapse: () => void;
+  expand: () => void;
+}
+const ChatPanelControlsContext = createContext<ChatPanelControls>({
+  collapsed: false,
+  collapse: () => {},
+  expand: () => {},
+});
+export function useChatPanelControls(): ChatPanelControls {
+  return useContext(ChatPanelControlsContext);
+}
+
+// v2: the Editorial-paper redesign changed the default split (22/53/25) and
+// made chat collapsible — a new id keeps old saved widths from fighting it.
+const LAYOUT_ID = "asterism-workspace-layout-v2";
+
 export function WorkspaceLayout({
   deleteError,
   libraryColumn,
   readerPane,
   chatPanel,
+  autoCollapseChat = false,
 }: WorkspaceLayoutProps) {
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: "asterism-workspace-layout",
+    id: LAYOUT_ID,
     storage: safeStorage,
   });
+  const chatRef = usePanelRef();
+  const [collapsed, setCollapsed] = useState(false);
+
+  const collapse = useCallback(() => chatRef.current?.collapse(), [chatRef]);
+  const expand = useCallback(() => chatRef.current?.expand(), [chatRef]);
+
+  useEffect(() => {
+    if (autoCollapseChat) collapse();
+    else expand();
+  }, [autoCollapseChat, collapse, expand]);
+
+  const controls = useMemo(() => ({ collapsed, collapse, expand }), [collapsed, collapse, expand]);
 
   return (
-    <Group
-      orientation="horizontal"
-      id="asterism-workspace-layout"
-      defaultLayout={defaultLayout}
-      onLayoutChanged={onLayoutChanged}
-      className="flex min-h-0 flex-1"
-    >
-      {/* minSize/defaultSize are numbers-as-pixels or strings-as-units in
-          this library, never bare-number percentages — explicit "%"/"px"
-          units keep these panels at their intended 25/50/25 split with
-          240px/280px floors. Stable ids keep the persisted layout (see
-          safeStorage above) tied to these specific panels rather than to
-          tree position via React's useId(), so future markup changes don't
-          silently discard a user's saved widths. */}
-      <Panel defaultSize="25%" minSize="240px" id="library" className="min-w-0">
-        {deleteError}
-        {libraryColumn}
-      </Panel>
+    <ChatPanelControlsContext.Provider value={controls}>
+      <Group
+        orientation="horizontal"
+        id={LAYOUT_ID}
+        defaultLayout={defaultLayout}
+        onLayoutChanged={onLayoutChanged}
+        className="flex min-h-0 flex-1"
+      >
+        {/* minSize/defaultSize are numbers-as-pixels or strings-as-units in
+            this library, never bare-number percentages — explicit "%"/"px"
+            units keep these panels at their intended split with pixel
+            floors. Stable ids keep the persisted layout (see safeStorage
+            above) tied to these specific panels rather than to tree position
+            via React's useId(), so future markup changes don't silently
+            discard a user's saved widths. */}
+        <Panel defaultSize="22%" minSize="240px" id="library" className="min-w-0">
+          {deleteError}
+          {libraryColumn}
+        </Panel>
 
-      <Separator className="workspace-resize-handle" disableDoubleClick />
+        <Separator className="workspace-resize-handle" disableDoubleClick />
 
-      <Panel defaultSize="50%" id="reader" className="min-w-0">
-        {readerPane}
-      </Panel>
+        <Panel defaultSize="53%" minSize="420px" id="reader" className="min-w-0">
+          {readerPane}
+        </Panel>
 
-      <Separator className="workspace-resize-handle" disableDoubleClick />
+        <Separator className="workspace-resize-handle" disableDoubleClick />
 
-      <Panel defaultSize="25%" minSize="280px" id="chat" className="min-w-0">
-        {chatPanel}
-      </Panel>
-    </Group>
+        <Panel
+          defaultSize="25%"
+          minSize="280px"
+          collapsible
+          collapsedSize="0px"
+          panelRef={chatRef}
+          onResize={(size) => setCollapsed(size.inPixels === 0)}
+          id="chat"
+          className="min-w-0"
+        >
+          {chatPanel}
+        </Panel>
+      </Group>
+    </ChatPanelControlsContext.Provider>
   );
 }

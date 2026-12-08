@@ -1,15 +1,30 @@
 "use client";
 
 import { useState } from "react";
+import { Plus } from "@phosphor-icons/react";
 import { createSource, SourceSummary } from "@/lib/api";
+import { Button, TextAction, UnderlineInput } from "@/components/ui";
 
 type Mode = "link" | "text";
 
-// Pinned, always-visible add-source control for column 1 of the unified
-// workspace — condensed from the old SourceForm (which navigated to the new
-// source's own page on success; that page no longer exists, so this calls
-// onCreated instead and lets the parent select it in place). See
+// Pinned add-source control for column 1 of the workspace — condensed from
+// the old SourceForm (which navigated to the new source's own page on
+// success; that page no longer exists, so this calls onCreated instead and
+// lets the parent select it in place). See
 // docs/superpowers/specs/2026-08-18-unified-reader-layout-design.md.
+//
+// Redesign: one boxless underline input ("Paste a URL or text"). Something
+// that parses as an http(s) URL is saved as a link on Enter; anything else
+// expands into the title + content form so text sources still work.
+function looksLikeUrl(value: string): boolean {
+  try {
+    const u = new URL(value.trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function AddSourceBar({ onCreated }: { onCreated: (source: SourceSummary) => void }) {
   const [mode, setMode] = useState<Mode>("link");
   const [url, setUrl] = useState("");
@@ -18,15 +33,28 @@ export function AddSourceBar({ onCreated }: { onCreated: (source: SourceSummary)
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  function reset() {
+    setUrl("");
+    setTitle("");
+    setContent("");
+    setMode("link");
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (mode === "link" && !looksLikeUrl(url)) {
+      // Pasted text, not a link: move it into the text form.
+      setContent(url);
+      setUrl("");
+      setMode("text");
+      return;
+    }
     setSubmitting(true);
     try {
-      const source = mode === "link" ? await createSource({ url }) : await createSource({ title, content });
-      setUrl("");
-      setTitle("");
-      setContent("");
+      const source =
+        mode === "link" ? await createSource({ url: url.trim() }) : await createSource({ title, content });
+      reset();
       onCreated(source);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save source");
@@ -36,74 +64,48 @@ export function AddSourceBar({ onCreated }: { onCreated: (source: SourceSummary)
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-      <div className="flex gap-1">
-        <button
-          type="button"
-          onClick={() => setMode("link")}
-          className={`rounded-md px-2 py-1 text-xs font-medium ${
-            mode === "link" ? "bg-accent text-accent-on" : "bg-muted text-muted-foreground"
-          }`}
-        >
-          Link
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("text")}
-          className={`rounded-md px-2 py-1 text-xs font-medium ${
-            mode === "text" ? "bg-accent text-accent-on" : "bg-muted text-muted-foreground"
-          }`}
-        >
-          Text
-        </button>
-      </div>
-
+    <form onSubmit={handleSubmit} className="flex flex-col gap-2">
       {mode === "link" ? (
-        <div className="flex gap-2">
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://example.com/article"
-            required
-            type="url"
-            className="flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 text-sm outline-none focus:border-accent"
-          />
-          <button
-            type="submit"
-            disabled={submitting}
-            className="shrink-0 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-on hover:bg-accent-hover disabled:opacity-50"
-          >
-            {submitting ? "…" : "Add"}
-          </button>
-        </div>
+        <UnderlineInput
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder={submitting ? "Saving…" : "Paste a URL or text"}
+          aria-label="Paste a URL or text"
+          disabled={submitting}
+          required
+          icon={<Plus size={14} />}
+        />
       ) : (
         <>
-          <input
+          <UnderlineInput
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Title"
+            aria-label="Title"
             required
-            className="rounded-md border border-border bg-transparent px-2 py-1.5 text-sm outline-none focus:border-accent"
+            autoFocus
+            icon={<Plus size={14} />}
           />
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="Content"
+            aria-label="Content"
             required
-            rows={3}
-            className="rounded-md border border-border bg-transparent px-2 py-1.5 text-sm outline-none focus:border-accent"
+            rows={4}
+            className="resize-y border-b border-border bg-transparent py-2 font-serif text-[0.9375rem] text-foreground outline-none placeholder:text-muted-foreground focus:border-accent"
           />
-          <button
-            type="submit"
-            disabled={submitting}
-            className="self-end rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-on hover:bg-accent-hover disabled:opacity-50"
-          >
-            {submitting ? "Saving…" : "Save"}
-          </button>
+          <div className="flex items-center justify-end gap-3">
+            <TextAction muted onClick={reset}>
+              Cancel
+            </TextAction>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? "Saving…" : "Save"}
+            </Button>
+          </div>
         </>
       )}
-
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p className="text-[0.75rem] text-destructive">{error}</p>}
     </form>
   );
 }

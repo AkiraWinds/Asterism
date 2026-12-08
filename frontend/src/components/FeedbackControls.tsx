@@ -6,9 +6,12 @@
 // by (kind, section, content) — this component only renders state and fires
 // the two mutations (PUT rating, POST promote). See
 // docs/superpowers/specs/2026-08-01-analysis-feedback-promote-design.md.
+//
+// Redesign: small muted icons that turn indigo when active.
 import { useState } from "react";
 import { ThumbsDown, ThumbsUp } from "@phosphor-icons/react";
 import { Feedback, FeedbackKind, putFeedback, promoteFeedback } from "@/lib/api";
+import { cx, TextAction } from "@/components/ui";
 
 export function FeedbackControls({
   sourceId,
@@ -72,37 +75,43 @@ export function FeedbackControls({
     }
   }
 
+  const iconClass = (active: boolean) =>
+    cx(
+      "rounded p-0.5 transition-colors duration-150 disabled:opacity-50",
+      active ? "text-accent" : "text-muted-foreground hover:text-foreground"
+    );
+
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs">
+    <span className="inline-flex flex-wrap items-center gap-2 text-[0.75rem]">
       <button
         type="button"
         aria-label="Good"
+        aria-pressed={existingFeedback?.rating === "up"}
         disabled={isRating}
         onClick={() => handleRate("up")}
-        className={`rounded px-1 ${
-          existingFeedback?.rating === "up" ? "text-green-600 dark:text-green-400" : "text-muted-foreground hover:text-foreground"
-        }`}
+        className={iconClass(existingFeedback?.rating === "up")}
       >
-        <ThumbsUp size={14} weight="thin" />
+        <ThumbsUp size={14} weight={existingFeedback?.rating === "up" ? "fill" : "light"} />
       </button>
       <button
         type="button"
         aria-label="Bad"
+        aria-pressed={existingFeedback?.rating === "down"}
         disabled={isRating}
         onClick={() => handleRate("down")}
-        className={`rounded px-1 ${existingFeedback?.rating === "down" ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
+        className={iconClass(existingFeedback?.rating === "down")}
       >
-        <ThumbsDown size={14} weight="thin" />
+        <ThumbsDown size={14} weight={existingFeedback?.rating === "down" ? "fill" : "light"} />
       </button>
       {existingFeedback?.rating === "up" && (
-        <button
-          type="button"
+        <TextAction
           disabled={isPromoting || existingFeedback.promoted}
           onClick={handlePromote}
-          className="rounded border border-border px-1.5 py-0.5 text-muted-foreground disabled:opacity-60"
+          muted={existingFeedback.promoted}
+          className="text-[0.75rem]"
         >
-          {existingFeedback.promoted ? "Promoted" : isPromoting ? "Promoting..." : "Promote to graph"}
-        </button>
+          {existingFeedback.promoted ? "✓ In graph" : isPromoting ? "Promoting…" : "Promote to graph"}
+        </TextAction>
       )}
       {feedbackError && <span className="text-destructive">{feedbackError}</span>}
     </span>
