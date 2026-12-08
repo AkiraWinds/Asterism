@@ -63,10 +63,10 @@ export function WikiView({ slug }: { slug: string | null }) {
   const router = useRouter();
   const [graph, setGraph] = useState<GraphData | null>(null);
   const [graphError, setGraphError] = useState<string | null>(null);
-  const [page, setPage] = useState<WikiPage | null>(null);
-  const [pageMissing, setPageMissing] = useState(false);
-  const [pageLoading, setPageLoading] = useState(false);
-  const [pageError, setPageError] = useState<string | null>(null);
+  // The last page fetch result, tagged with the slug it was for: anything
+  // about the current slug is derived from it below, so switching pages needs
+  // no state reset.
+  const [fetched, setFetched] = useState<{ slug: string; page: WikiPage | null; error: string | null } | null>(null);
   const [query, setQuery] = useState("");
   const [compiling, setCompiling] = useState(false);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -84,24 +84,22 @@ export function WikiView({ slug }: { slug: string | null }) {
   }, [version]);
 
   useEffect(() => {
-    let stale = false;
-    setPage(null);
-    setPageMissing(false);
-    setPageError(null);
     if (!slug) return;
-    setPageLoading(true);
+    let stale = false;
     getWikiPageBySlug(slug)
-      .then((p) => {
-        if (stale) return;
-        setPage(p);
-        setPageMissing(p === null);
-      })
-      .catch((err) => !stale && setPageError(err instanceof Error ? err.message : "Failed to load wiki page"))
-      .finally(() => !stale && setPageLoading(false));
+      .then((p) => !stale && setFetched({ slug, page: p, error: null }))
+      .catch((err) =>
+        !stale && setFetched({ slug, page: null, error: err instanceof Error ? err.message : "Failed to load wiki page" }),
+      );
     return () => {
       stale = true;
     };
   }, [slug, version]);
+  const current = slug !== null && fetched?.slug === slug ? fetched : null;
+  const page = current?.page ?? null;
+  const pageError = current?.error ?? null;
+  const pageMissing = current !== null && current.page === null && current.error === null;
+  const pageLoading = slug !== null && current === null;
 
   const derived = useMemo(() => {
     if (!graph) return null;

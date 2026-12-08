@@ -19,7 +19,6 @@ export default function WorkspacePage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
-    listSources().then(setSources);
     // Deep-link support: since source selection is pure client state (no
     // /sources/[id] route exists — see the file header comment), a link
     // pointing here with "?source=<id>" (the graph view's "Open source →"
@@ -30,7 +29,10 @@ export default function WorkspacePage() {
     // Suspense boundary for no benefit here — nothing needs to react to
     // the URL changing after mount, only its initial value.
     const sourceParam = new URLSearchParams(window.location.search).get("source");
-    if (sourceParam) setSelectedId(sourceParam);
+    listSources().then((list) => {
+      setSources(list);
+      if (sourceParam) setSelectedId(sourceParam);
+    });
   }, []);
 
   function handleSelect(id: string) {

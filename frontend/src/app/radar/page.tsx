@@ -5,8 +5,10 @@
 // centred hairline feed, and a 300px right column for boost topics and feed
 // sources. The page owns `items` (refresh replaces it, the feed mutates it) and
 // `sources` (the feed shows source names, the title row the latest fetch time).
-import { useEffect, useMemo, useState } from "react";
-import { FeedSource, listFeedSources, listRadarItems, RadarItem } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FeedSource, listFeedSources, listRadarItems, RadarItem, RadarRefreshJob } from "@/lib/api";
+import { RadarRefreshProgress } from "@/components/RadarRefreshProgress";
+import { useRadarRefresh } from "@/lib/useRadarRefresh";
 import { PageTitleRow } from "@/components/PageTitleRow";
 import { RadarRefreshBar } from "@/components/RadarRefreshBar";
 import { RadarItemFeed } from "@/components/RadarItemFeed";
@@ -30,7 +32,6 @@ export default function RadarPage() {
   const [loading, setLoading] = useState(true);
   const [itemsError, setItemsError] = useState<string | null>(null);
   const [sourcesError, setSourcesError] = useState<string | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("relevance");
 
@@ -44,13 +45,19 @@ export default function RadarPage() {
       .catch((err) => setSourcesError(err instanceof Error ? err.message : "Failed to load feed sources"));
   }, []);
 
-  async function handleRefreshed(next: RadarItem[]) {
-    setItems(next);
-    setItemsError(null);
-    setRefreshedAt(new Date().toISOString());
-    // Fetch status/time per source changed during the run.
+  // After a run ends (done or error), reload items and feed sources — fetch
+  // status/time per source changed during the run.
+  const handleFinished = useCallback((job: RadarRefreshJob) => {
+    if (job.status === "done") setRefreshedAt(job.finished_at ?? new Date().toISOString());
+    listRadarItems()
+      .then((next) => {
+        setItems(next);
+        setItemsError(null);
+      })
+      .catch(() => {});
     listFeedSources().then(setSources).catch(() => {});
-  }
+  }, []);
+  const refresh = useRadarRefresh(handleFinished);
 
   const sorted = useMemo(() => {
     const key = sort === "relevance" ? "relevance_score" : "quality_score";
@@ -82,13 +89,17 @@ export default function RadarPage() {
             { value: "quality", label: "Quality" },
           ]}
         />
-        <RadarRefreshBar onRefreshed={handleRefreshed} onError={setRefreshError} />
+        <RadarRefreshBar running={refresh.running} onStart={refresh.start} />
       </PageTitleRow>
+
 
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[45rem] px-8 py-4">
-            {refreshError && <p className="py-2 text-[0.8125rem] text-destructive/80">{refreshError}</p>}
+            {refresh.job && (
+              <RadarRefreshProgress job={refresh.job} onRetry={refresh.start} onDismiss={refresh.dismiss} />
+            )}
+            {refresh.error && <p className="py-2 text-[0.8125rem] text-destructive/80">{refresh.error}</p>}
             {itemsError && <p className="py-2 text-[0.8125rem] text-destructive/80">{itemsError}</p>}
             {loading ? (
               <p className="py-10 font-serif italic text-muted-foreground">Loading…</p>
@@ -96,7 +107,7 @@ export default function RadarPage() {
               <div className="flex flex-col items-center gap-4 py-24 text-center">
                 <Star size={14} />
                 <p className="font-serif text-[1.25rem] italic text-muted-foreground">Nothing new yet.</p>
-                <RadarRefreshBar onRefreshed={handleRefreshed} onError={setRefreshError} />
+                <RadarRefreshBar running={refresh.running} onStart={refresh.start} />
               </div>
             ) : (
               <RadarItemFeed items={sorted} sources={sources} onItemsChange={setItems} />

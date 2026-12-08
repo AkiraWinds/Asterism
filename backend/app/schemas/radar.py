@@ -67,3 +67,24 @@ class RadarItemList(BaseModel):
 
 class RadarRefreshSummary(BaseModel):
     per_source: dict[str, dict] = {}
+
+
+class RadarRefreshJobStatus(BaseModel):
+    """Live snapshot of a background refresh (GET /radar/refresh/status)."""
+
+    id: str
+    status: str  # running | done | error
+    phase: str  # fetching | filtering | judging | saving
+    done: int
+    total: int
+    current_label: str | None = None
+    errors: list[str] = []
+    phase_totals: dict[str, int] = {}  # phase -> its total (feeds, candidates, shortlist, ...)
+    progress: float  # 0–1, weighted across phases
+    started_at: str
+    finished_at: str | None = None
+    elapsed_seconds: float
+    eta_seconds: float | None = None
+    summary: dict[str, dict] | None = None
+    new_count: int | None = None
+    error: str | None = None

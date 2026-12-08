@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import JSONResponse
 
 from app.core.config import get_data_root
 from app.ingestion.extractor import extract_content
@@ -15,6 +16,7 @@ from app.ingestion.title import extract_title
 from app.providers.base import ProviderError
 from app.providers.factory import build_provider
 from app.radar.pipeline import refresh_radar
+from app.radar.refresh_job import RadarRefreshJob
 from app.radar_store.store import (
     claim_radar_item,
     delete_boost_topic,
@@ -45,6 +47,7 @@ from app.schemas.radar import (
     FeedSourceUpdateRequest,
     RadarItem,
     RadarItemList,
+    RadarRefreshJobStatus,
     RadarRefreshSummary,
 )
 
@@ -125,8 +128,26 @@ def delete_boost_topic_endpoint(topic_id: str):
     return Response(status_code=204)
 
 
-@router.post("/refresh", response_model=RadarRefreshSummary)
-def post_refresh_endpoint() -> RadarRefreshSummary:
+# One shared job for the process: the Radar page polls its status while a
+# run is going (see app/radar/refresh_job.py).
+_refresh_job: RadarRefreshJob | None = None
+
+
+def _get_refresh_job() -> RadarRefreshJob:
+    global _refresh_job
+    if _refresh_job is None:
+        _refresh_job = RadarRefreshJob(_ensure_db())
+    return _refresh_job
+
+
+@router.post("/refresh")
+def post_refresh_endpoint(wait: bool = False):
+    """Start a Radar refresh in the background and return its job (202).
+
+    `?wait=true` keeps the original blocking behaviour and response shape
+    (RadarRefreshSummary) for scripts and tests. If a run is already going,
+    that run's job is returned instead of starting another.
+    """
     data_root = get_data_root()
     try:
         config = load_config(data_root)
@@ -138,8 +159,26 @@ def post_refresh_endpoint() -> RadarRefreshSummary:
         # both entry points to the same operation should degrade the same way.
         raise HTTPException(status_code=400, detail=str(exc))
     provider = build_provider(config, data_root)
-    summary = refresh_radar(data_root, provider, embeddings_api_key, embeddings_model=embeddings_model)
-    return RadarRefreshSummary(per_source=summary)
+
+    if wait:
+        summary = refresh_radar(data_root, provider, embeddings_api_key, embeddings_model=embeddings_model)
+        return RadarRefreshSummary(per_source=summary)
+
+    def run(on_progress):
+        return refresh_radar(
+            data_root, provider, embeddings_api_key,
+            embeddings_model=embeddings_model, on_progress=on_progress,
+        )
+
+    snapshot = _get_refresh_job().start(run)
+    return JSONResponse(status_code=202, content=RadarRefreshJobStatus(**snapshot).model_dump())
+
+
+@router.get("/refresh/status", response_model=RadarRefreshJobStatus | None)
+def get_refresh_status_endpoint():
+    """The current run's progress, or the last finished run, or null."""
+    snapshot = _get_refresh_job().snapshot()
+    return RadarRefreshJobStatus(**snapshot) if snapshot else None
 
 
 @router.get("", response_model=RadarItemList)

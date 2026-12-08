@@ -79,6 +79,9 @@ const PREVIEW_TRUNCATE_LENGTH = 500;
 
 type Relation = { node: GraphViewNode; label: string };
 
+// Rendered with key={node id} by the graph page, so selecting another node
+// remounts the panel: every piece of per-node state below starts fresh
+// without effects having to reset it.
 export function GraphNodePanel({
   node,
   graph,
@@ -107,12 +110,12 @@ export function GraphNodePanel({
   }, [node, graph]);
 
   const [page, setPage] = useState<WikiPage | null>(null);
-  const [pageLoading, setPageLoading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(node?.kind === "concept");
   // Error from the initial per-node fetch — replaces the whole panel, since
   // there's nothing else loaded yet to fall back to.
   const [pageError, setPageError] = useState<string | null>(null);
   // When set, the panel is showing this aspect's body instead of the
-  // overview's — cleared whenever the selected graph node changes.
+  // overview's.
   const [activeAspect, setActiveAspect] = useState<WikiPage | null>(null);
   const [aspectLoading, setAspectLoading] = useState(false);
   // Error from an *aspect* fetch. Kept separate from pageError so a failed
@@ -123,25 +126,16 @@ export function GraphNodePanel({
   // Preview state for source nodes — populated by the effect below,
   // rendered by the kind === "source" branch further down.
   const [sourcePreview, setSourcePreview] = useState<SourcePreview | null>(null);
-  const [sourcePreviewLoading, setSourcePreviewLoading] = useState(false);
+  const [sourcePreviewLoading, setSourcePreviewLoading] = useState(node?.kind === "source");
   const [sourcePreviewError, setSourcePreviewError] = useState<string | null>(null);
-  // Whether the truncated preview body is expanded to its full text — reset
-  // to collapsed whenever the selected node changes (see the fetch effect
-  // below, same convention as activeAspect/aspectError's reset).
+  // Whether the truncated preview body is expanded to its full text.
   const [sourcePreviewExpanded, setSourcePreviewExpanded] = useState(false);
 
   useEffect(() => {
-    let stale = false;
-    setActiveAspect(null);
-    setAspectError(null);
-    setPageError(null);
     // Only concept nodes resolve to a wiki page via concept id — source and
     // wiki nodes are handled by their own effect/branch below.
-    if (node === null || node.kind !== "concept") {
-      setPage(null);
-      return;
-    }
-    setPageLoading(true);
+    if (node === null || node.kind !== "concept") return;
+    let stale = false;
     getWikiPageByConceptId(node.id)
       .then((result) => {
         if (!stale) setPage(result);
@@ -160,14 +154,10 @@ export function GraphNodePanel({
   }, [node]);
 
   useEffect(() => {
-    let stale = false;
-    setSourcePreview(null);
-    setSourcePreviewError(null);
-    setSourcePreviewExpanded(false);
     if (node === null || node.kind !== "source") return;
+    let stale = false;
     // node.id is "src_<source_id>" (see backend/app/graph_store/view.py) — strip the prefix.
     const sourceId = node.id.replace(/^src_/, "");
-    setSourcePreviewLoading(true);
     getSourcePreview(sourceId)
       .then((result) => {
         if (!stale) setSourcePreview(result);
@@ -226,7 +216,8 @@ export function GraphNodePanel({
   // A wiki/aspect node clicked directly (not reached via a concept's aspect
   // list) carries a slug, not a concept id — fetch it by slug instead.
   if (node.kind === "wiki") {
-    return <DirectWikiNodeView slug={node.id.replace(/^wiki:/, "")} term={node.term} />;
+    const slug = node.id.replace(/^wiki:/, "");
+    return <DirectWikiNodeView key={slug} slug={slug} term={node.term} />;
   }
 
   if (node.kind === "source") {
@@ -456,10 +447,9 @@ function DirectWikiNodeView({ slug, term }: { slug: string; term: string }) {
   const [linkedLoading, setLinkedLoading] = useState(false);
   const [linkedError, setLinkedError] = useState<string | null>(null);
 
+  // Keyed by slug at the call site, so a different page remounts with fresh state.
   useEffect(() => {
     let stale = false;
-    setLinkedPage(null);
-    setLinkedError(null);
     getWikiPageBySlug(slug)
       .then((result) => {
         if (!stale) setPage(result);

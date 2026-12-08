@@ -478,9 +478,41 @@ export async function listRadarItems(): Promise<RadarItem[]> {
   return body.items;
 }
 
-export async function refreshRadar(): Promise<RadarRefreshSummary> {
+export type RadarRefreshPhase = "fetching" | "filtering" | "judging" | "saving";
+
+/** Live snapshot of a background Radar refresh (GET /radar/refresh/status). */
+export interface RadarRefreshJob {
+  id: string;
+  status: "running" | "done" | "error";
+  phase: RadarRefreshPhase;
+  done: number;
+  total: number;
+  current_label: string | null;
+  errors: string[];
+  /** Each phase's total as last reported (feeds, candidates, shortlist, …). */
+  phase_totals: Partial<Record<RadarRefreshPhase, number>>;
+  /** 0–1, weighted across phases by the backend. */
+  progress: number;
+  started_at: string;
+  finished_at: string | null;
+  elapsed_seconds: number;
+  eta_seconds: number | null;
+  summary: Record<string, Record<string, unknown>> | null;
+  new_count: number | null;
+  error: string | null;
+}
+
+/** Starts a background refresh (or returns the one already running). */
+export async function startRadarRefresh(): Promise<RadarRefreshJob> {
   const res = await fetch(`${BACKEND_URL}/radar/refresh`, { method: "POST" });
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to refresh radar"));
+  return res.json();
+}
+
+/** Current run, or the last finished one, or null if none since the backend started. */
+export async function getRadarRefreshStatus(): Promise<RadarRefreshJob | null> {
+  const res = await fetch(`${BACKEND_URL}/radar/refresh/status`, { cache: "no-store" });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to load refresh status"));
   return res.json();
 }
 
