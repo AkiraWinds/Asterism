@@ -1,31 +1,30 @@
 "use client";
 
-// Surfaces the medium-confidence dedup queue from the backend (GET
-// /graph/review-queue): concept-merge candidates the LLM judge wasn't
-// confident enough to auto-apply, plus anything classified `contradicts`.
-// Each entry names two concept IDs, not terms, so this fetches the graph
-// alongside the queue to resolve human-readable labels for both sides.
-import { useEffect, useState } from "react";
-import {
-  GraphViewNode,
-  ReviewQueueEntry,
-  getGraph,
-  getReviewQueue,
-  resolveReviewQueueEntry,
-} from "@/lib/api";
+// Medium-confidence dedup queue (GET /graph/review-queue) as a floating card
+// over the canvas (handoff 5.2): the first entry inline, "See all" opens a
+// right-side drawer with every entry. Entries name concept IDs, so labels are
+// resolved from the graph the page already loaded. Hidden when empty.
+import { useEffect, useMemo, useState } from "react";
+import { X } from "@phosphor-icons/react";
+import { GraphViewNode, ReviewQueueEntry, getReviewQueue, resolveReviewQueueEntry } from "@/lib/api";
+import { Button, FloatCard, TextAction } from "./ui";
 
-export function ReviewQueuePanel({ onResolved }: { onResolved?: () => void }) {
+export function ReviewQueuePanel({
+  nodes,
+  onResolved,
+}: {
+  nodes: GraphViewNode[];
+  onResolved?: () => void;
+}) {
   const [entries, setEntries] = useState<ReviewQueueEntry[] | null>(null);
-  const [nodesById, setNodesById] = useState<Map<string, GraphViewNode>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
   useEffect(() => {
-    Promise.all([getReviewQueue(), getGraph()])
-      .then(([queue, graph]) => {
-        setEntries(queue);
-        setNodesById(new Map(graph.nodes.map((n) => [n.id, n])));
-      })
+    getReviewQueue()
+      .then(setEntries)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load review queue"));
   }, []);
 
@@ -35,7 +34,11 @@ export function ReviewQueuePanel({ onResolved }: { onResolved?: () => void }) {
     setError(null);
     try {
       await resolveReviewQueueEntry(entryId, action);
-      setEntries((prev) => (prev ?? []).filter((e) => e.id !== entryId));
+      setEntries((prev) => {
+        const next = (prev ?? []).filter((e) => e.id !== entryId);
+        if (next.length === 0) setDrawerOpen(false);
+        return next;
+      });
       onResolved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to resolve entry");
@@ -44,77 +47,80 @@ export function ReviewQueuePanel({ onResolved }: { onResolved?: () => void }) {
     }
   }
 
-  if (error) {
-    return <p className="text-sm text-red-600 dark:text-red-400">Couldn&apos;t load the review queue: {error}</p>;
+  if (error && !entries) {
+    return (
+      <p className="absolute right-5 top-5 text-[0.75rem] text-destructive/80">
+        Couldn&apos;t load the review queue: {error}
+      </p>
+    );
   }
+  if (!entries || entries.length === 0) return null;
 
-  if (!entries) {
-    return <p className="text-sm text-neutral-500 dark:text-neutral-400">Loading review queue…</p>;
-  }
-
-  if (entries.length === 0) {
-    return null;
-  }
+  const entryView = (entry: ReviewQueueEntry) => {
+    const candidate = nodesById.get(entry.candidate_concept_id)?.term ?? entry.candidate_concept_id;
+    const existing = nodesById.get(entry.existing_concept_id)?.term ?? entry.existing_concept_id;
+    const busy = resolvingId === entry.id;
+    return (
+      <div key={entry.id}>
+        <p className="font-serif text-[1rem] leading-[1.35] text-foreground">
+          Merge &ldquo;{candidate}&rdquo; into &ldquo;{existing}&rdquo;?
+        </p>
+        {entry.llm_judgment && (
+          <p className="mt-1.5 text-[0.78125rem] leading-[1.5] text-muted-foreground">{entry.llm_judgment}</p>
+        )}
+        <div className="mt-3 flex gap-2">
+          <Button disabled={busy} onClick={() => handleResolve(entry.id, "merge")}>
+            {busy ? "Working…" : "Merge"}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => handleResolve(entry.id, "keep_separate")}>
+            Keep separate
+          </Button>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
-      <h2 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-        Needs review ({entries.length})
-      </h2>
-      <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-        These concept pairs were too ambiguous to merge automatically — decide whether they&apos;re the same idea.
-      </p>
-      <ul className="mt-3 space-y-3">
-        {entries.map((entry) => {
-          const candidate = nodesById.get(entry.candidate_concept_id);
-          const existing = nodesById.get(entry.existing_concept_id);
-          const isResolving = resolvingId === entry.id;
-          return (
-            <li
-              key={entry.id}
-              className="rounded-md border border-neutral-200 bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <p className="font-medium text-neutral-900 dark:text-neutral-100">
-                    {candidate?.term ?? entry.candidate_concept_id}
-                  </p>
-                  {candidate && (
-                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-300">{candidate.definition}</p>
-                  )}
+    <>
+      <FloatCard className="absolute right-5 top-5 z-10 w-[300px] p-4">
+        <div className="mb-3 flex items-baseline justify-between">
+          <span className="sc text-[0.75rem] text-accent">{entries.length} to review</span>
+          {entries.length > 1 && <TextAction onClick={() => setDrawerOpen(true)}>See all</TextAction>}
+        </div>
+        {entryView(entries[0])}
+        {error && <p className="mt-2 text-[0.75rem] text-destructive/80">{error}</p>}
+      </FloatCard>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-foreground/10" onClick={() => setDrawerOpen(false)}>
+          <aside
+            role="dialog"
+            aria-label="Concepts to review"
+            className="flex h-full w-[420px] flex-col border-l border-border bg-background shadow-[var(--shadow-float)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex h-14 items-center justify-between border-b border-border px-7">
+              <span className="sc text-[0.75rem] text-accent">{entries.length} to review</span>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setDrawerOpen(false)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="flex-1 divide-y divide-border overflow-y-auto px-7">
+              {entries.map((e) => (
+                <div key={e.id} className="py-5">
+                  {entryView(e)}
                 </div>
-                <div>
-                  <p className="font-medium text-neutral-900 dark:text-neutral-100">
-                    {existing?.term ?? entry.existing_concept_id}
-                  </p>
-                  {existing && (
-                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-300">{existing.definition}</p>
-                  )}
-                </div>
-              </div>
-              <p className="mt-2 text-xs italic text-neutral-500 dark:text-neutral-400">{entry.llm_judgment}</p>
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="button"
-                  disabled={isResolving}
-                  onClick={() => handleResolve(entry.id, "merge")}
-                  className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-60 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                >
-                  {isResolving ? "Working…" : "Merge"}
-                </button>
-                <button
-                  type="button"
-                  disabled={isResolving}
-                  onClick={() => handleResolve(entry.id, "keep_separate")}
-                  className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-60 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                >
-                  {isResolving ? "Working…" : "Keep separate"}
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+              ))}
+            </div>
+            {error && <p className="px-7 py-3 text-[0.75rem] text-destructive/80">{error}</p>}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }
