@@ -110,7 +110,10 @@ def test_refresh_endpoint_invokes_pipeline(tmp_path: Path, monkeypatch):
     _write_config(tmp_path)
     monkeypatch.setattr("app.routers.radar.refresh_radar", lambda data_root, provider, api_key, **_kwargs: {"Some Source": {"fetched": 2, "new": 1, "error": None}})
 
-    response = client.post("/radar/refresh")
+    # ?wait=true is the blocking path that returns the run summary; the job
+    # behind the default background path (202) is tested in
+    # test_radar_refresh_job.py.
+    response = client.post("/radar/refresh?wait=true")
 
     assert response.status_code == 200
     assert response.json()["per_source"]["Some Source"]["new"] == 1
