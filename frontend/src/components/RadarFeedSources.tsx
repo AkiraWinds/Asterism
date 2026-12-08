@@ -3,8 +3,9 @@
 // Feed source list for the Radar right column. The list itself is owned by the
 // Radar page (the feed needs source names for each item's meta line and the
 // title row needs the latest fetch time); add/delete live here and hand the
-// reloaded list back up. Adding takes one RSS URL; the name defaults to the
-// URL's host since the backend requires one.
+// reloaded list back up. Adding takes one RSS URL (or gmail:Label); the name
+// defaults to the URL's host since the backend requires one. A gmail:Label
+// source has no host, so it falls back to the full value.
 import { Dispatch, SetStateAction, useState } from "react";
 import { X } from "@phosphor-icons/react";
 import { addFeedSource, deleteFeedSource, listFeedSources, FeedSource } from "@/lib/api";
@@ -13,7 +14,7 @@ import { relativeTime } from "@/lib/relativeTime";
 
 function hostOf(url: string): string {
   try {
-    return new URL(url).hostname.replace(/^www\./, "");
+    return new URL(url).hostname.replace(/^www\./, "") || url;
   } catch {
     return url;
   }
@@ -91,9 +92,9 @@ export function RadarFeedSources({
         <UnderlineInput
           value={sourceUrl}
           onChange={(e) => setSourceUrl(e.target.value)}
-          placeholder="Add RSS URL…"
+          placeholder="Add RSS URL or gmail:Label…"
           type="url"
-          aria-label="Add RSS URL"
+          aria-label="Add RSS URL or Gmail label"
         />
       </form>
       {sourceError && <p className="mt-2 text-[0.75rem] text-destructive/80">{sourceError}</p>}
