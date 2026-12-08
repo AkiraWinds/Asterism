@@ -79,6 +79,7 @@ class RadarRefreshJobStatus(BaseModel):
     total: int
     current_label: str | None = None
     errors: list[str] = []
+    phase_totals: dict[str, int] = {}  # phase -> its total (feeds, candidates, shortlist, ...)
     progress: float  # 0–1, weighted across phases
     started_at: str
     finished_at: str | None = None

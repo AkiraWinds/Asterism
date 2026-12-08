@@ -61,6 +61,7 @@ def test_job_reports_progress_and_records_history(tmp_path):
     assert snap["new_count"] == 3
     assert snap["errors"] == ["B: 404"]
     assert snap["progress"] == 1.0
+    assert snap["phase_totals"] == {"fetching": 2, "judging": 4}
     runs = recent_runs(db)
     assert len(runs) == 1 and runs[0]["judged_count"] == 4 and runs[0]["duration_seconds"] == 10
 

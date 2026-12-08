@@ -489,6 +489,8 @@ export interface RadarRefreshJob {
   total: number;
   current_label: string | null;
   errors: string[];
+  /** Each phase's total as last reported (feeds, candidates, shortlist, …). */
+  phase_totals: Partial<Record<RadarRefreshPhase, number>>;
   /** 0–1, weighted across phases by the backend. */
   progress: number;
   started_at: string;

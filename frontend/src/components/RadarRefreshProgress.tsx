@@ -62,16 +62,12 @@ export function RadarRefreshProgress({
     return () => clearInterval(id);
   }, [job.status]);
 
-  // Remember counts from earlier phases so finished steps can say what they did.
-  const [counts, setCounts] = useState<StepCounts>({ feeds: 0, candidates: null, shortlist: null });
-  useEffect(() => {
-    setCounts((c) => {
-      if (job.phase === "fetching") return { ...c, feeds: job.total };
-      if (job.phase === "filtering") return { ...c, candidates: job.total };
-      if (job.phase === "judging") return { ...c, shortlist: job.total };
-      return c;
-    });
-  }, [job.phase, job.total]);
+  const totals = job.phase_totals;
+  const counts: StepCounts = {
+    feeds: totals.fetching ?? 0,
+    candidates: totals.filtering ?? null,
+    shortlist: totals.judging ?? null,
+  };
 
   const running = job.status === "running";
   const elapsed = running ? anchor.elapsed + (now - anchor.at) / 1000 : job.elapsed_seconds;

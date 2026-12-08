@@ -149,6 +149,7 @@ class RadarRefreshJob:
                     "total": 0,
                     "current_label": None,
                     "errors": [],
+                    "phase_totals": {},
                     "progress": 0.0,
                     "started_at": _now_iso(),
                     "finished_at": None,
@@ -180,6 +181,9 @@ class RadarRefreshJob:
                 total=event["total"],
                 current_label=event.get("current_label"),
                 errors=event.get("errors", []),
+                # Kept server-side so a client that (re)opens mid-run can
+                # still say what finished steps did.
+                phase_totals={**self._state["phase_totals"], event["phase"]: event["total"]},
                 progress=progress_fraction(event["phase"], event["done"], event["total"]),
             )
             if event["phase"] == "judging":
