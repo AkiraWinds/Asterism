@@ -54,12 +54,21 @@ Everything in [What ships today](#what-ships-today) is what actually exists righ
 
 ### Capture, triage, and cross-check
 
-- **Capture** — paste a URL or raw text and Asterism fetches, extracts, and stores it (`trafilatura`, with an AI fallback for thin extractions).
+- **Capture** — paste a URL or raw text and Asterism fetches, extracts, and stores it (`trafilatura`, with an AI fallback for thin extractions). Long pages go to the AI fallback in ordered chunks rather than being truncated, so nothing past the first ~120K characters gets dropped.
 - **Triage Card** — every source gets a read-time estimate, a density/novelty read, and a deep-read/skim/skip recommendation before you commit to reading it.
 - **Digest, Critique, Claims** — a LangGraph fan-out/fan-in pipeline pulls a summary, hidden assumptions, and atomic, source-quote-anchored claims out of the content, each field independently retryable.
 - **Source-to-source connections** — claims are checked against your existing library for what they support, repeat, or contradict.
 
 Every verdict is advisory and every analysis field is editable — the reader stays human.
+
+### Four pages, one top nav
+
+The frontend is organized as **Library · Radar · Graph · Wiki**, with search and a global font-size control (A−/A+) in the nav bar:
+
+- **Library** (`/`) — the workspace: your sources on the left, the reader with a compact triage strip and analysis tabs in the middle, chat on the right (resizable panels).
+- **Radar** (`/radar`) — recommended reading, feed sources, and boost topics (see below).
+- **Graph** (`/graph`) — the concept graph as a constellation canvas or an A–Z list, with search, a review card for queued merges, and a detail panel for the selected concept.
+- **Wiki** (`/wiki`, `/wiki/{slug}`) — the compiled wiki as a reader: A–Z index, article, and a right rail of sources and related concepts.
 
 ### Chat over what you've read
 
@@ -70,13 +79,13 @@ Per-source streaming chat (SSE), with multiple named conversations per source an
 - **Highlights become graph nodes** — anything you highlight is run through concept extraction → embedding → nearest-neighbor dedup. High-confidence merges auto-apply; ambiguous ones (and anything flagged `contradicts`) queue for your review.
 - **Every analyzed source is a node too** — an automatic, cheaper Tier-1 pass feeds each source's digest concepts through the same pipeline, no highlight required.
 - **Per-point feedback** — thumbs up/down individual Digest concepts, Claims, or Critique points; a thumbs-up can be promoted straight into the graph.
-- **Wiki compile** — renders the graph into browsable markdown: one synthesized page per qualifying concept, a regenerated index, and an append-only change log. The graph stays the source of truth; wiki pages are a regenerable projection of it.
+- **Wiki compile** — renders the graph into browsable markdown: one synthesized page per qualifying concept, a regenerated index, and an append-only change log. Read it in the Wiki page ("Compile now" there runs a compile when nothing is compiled yet), or as plain files under `wiki/`. The graph stays the source of truth; wiki pages are a regenerable projection of it.
 
 ### Radar — proactive content discovery
 
 A daily-refreshable feed of RSS-sourced recommendations, ranked by relevance (concept-graph embedding similarity + LLM judgment against your saved boost topics) and quality (judged from full article text, not a hardcoded per-source trust score) — kept as two separate scores, never averaged. One click adds an item straight into your library; dismiss drops it. Feed sources and boost topics are fully user-editable (add/delete), seeded with a couple of defaults on first run.
 
-Refresh manually from the Radar tab of the workspace, or schedule it via launchd (macOS):
+Refresh manually from the Radar page: the refresh runs in the background and shows live progress — the current phase (fetching, filtering, judging, saving) and a time estimate based on your recent runs — so you can leave the page and come back. Or schedule it via launchd (macOS):
 
 ```bash
 cp backend/scripts/com.asterism.radar-refresh.plist.template ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
@@ -97,7 +106,7 @@ Radar can also read the newsletters you subscribe to. Each email is read by your
    ```json
    "gmail": { "address": "you@gmail.com", "app_password": "abcd efgh ijkl mnop" }
    ```
-4. In the Radar tab's feed sources, add one with the URL `gmail:Newsletters` (the part after `gmail:` is the label name; non-English names like `gmail:订阅` work too).
+4. In the Radar page's feed sources, add one with the URL `gmail:Newsletters` (the part after `gmail:` is the label name; non-English names like `gmail:订阅` work too).
 
 Radar opens the label read-only and never marks mail as read. The first refresh looks back 1 day; later refreshes pick up from the last successful one, so a failed refresh (bad password, bad embeddings key) doesn't skip any mail. Each newsletter costs one provider call; they run several at a time, but a label that also catches shop or job-alert mail still spends a call on each of those.
 
