@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -117,6 +119,41 @@ def test_refresh_endpoint_invokes_pipeline(tmp_path: Path, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["per_source"]["Some Source"]["new"] == 1
+
+
+def test_refresh_endpoint_runs_in_background_and_reports_status(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _write_config(tmp_path)
+    # The router keeps one job per process; give this test its own.
+    monkeypatch.setattr("app.routers.radar._refresh_job", None)
+    release = threading.Event()
+
+    def fake_refresh(data_root, provider, api_key, on_progress=None, **_kwargs):
+        on_progress({"phase": "fetching", "done": 0, "total": 1, "current_label": "Some Source", "errors": []})
+        release.wait(5)
+        return {"Some Source": {"fetched": 2, "new": 1, "error": None}}
+
+    monkeypatch.setattr("app.routers.radar.refresh_radar", fake_refresh)
+
+    assert client.get("/radar/refresh/status").json() is None
+
+    started = client.post("/radar/refresh")
+    assert started.status_code == 202
+    assert started.json()["status"] == "running"
+    # A second click while a run is going joins it instead of starting another.
+    assert client.post("/radar/refresh").json()["id"] == started.json()["id"]
+    assert client.get("/radar/refresh/status").json()["status"] == "running"
+
+    release.set()
+    deadline = time.monotonic() + 5
+    while (status := client.get("/radar/refresh/status").json())["status"] == "running":
+        assert time.monotonic() < deadline, "refresh job never finished"
+        time.sleep(0.01)
+
+    assert status["status"] == "done"
+    assert status["new_count"] == 1
+    assert status["summary"]["Some Source"]["new"] == 1
+    assert status["phase_totals"]["fetching"] == 1
 
 
 def test_refresh_endpoint_returns_400_on_config_error(tmp_path: Path, monkeypatch):
