@@ -182,6 +182,16 @@ export function ConceptGraphView({
       const label = n.name.toLowerCase();
       if ("letterSpacing" in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${0.06 * (fontPx / scale)}px`;
       ctx.fillText(label, n.x, n.y + r + (isActive ? 15 : 4) / scale);
+    } else if (n.kind === "source" && (isActive || isNeighbour)) {
+      // Sources stay unlabeled until they're part of the selection, so the
+      // canvas isn't covered in article titles.
+      const fontPx = 12;
+      ctx.font = `italic 400 ${fontPx / scale}px ${serifFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = c.muted;
+      const label = n.name.length > 40 ? `${n.name.slice(0, 39).trimEnd()}…` : n.name;
+      ctx.fillText(label, n.x, n.y + r + 4 / scale);
     }
     ctx.restore();
   }
@@ -283,6 +293,12 @@ export function ConceptGraphView({
             <LegendLine label="related" className="border-t-[0.9px] border-solid border-foreground/60" />
             <LegendLine label="extends" className="border-t-2 border-dotted border-foreground/70" />
             <LegendLine label="contradicts" className="border-t-[1.1px] border-dashed border-accent" />
+            {/* Faint source→concept lines are provenance, not connections — the counts don't include them. */}
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full border border-muted-foreground" />
+              source
+            </span>
+            <LegendLine label="drawn from" className="border-t-[0.9px] border-solid border-muted-foreground/40" />
           </div>
           <FloatCard className="absolute bottom-6 right-6 flex flex-col overflow-hidden">
             <button

@@ -13,7 +13,16 @@ import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MagnifyingGlass } from "@phosphor-icons/react";
-import { compileWiki, getGraph, getWikiPageBySlug, GraphData, GraphViewNode, WikiPage } from "@/lib/api";
+import {
+  compileWiki,
+  getGraph,
+  getWikiPageBySlug,
+  GraphData,
+  GraphViewNode,
+  WIKI_MIN_SOURCES,
+  WikiCompileSummary,
+  WikiPage,
+} from "@/lib/api";
 import { PageTitleRow } from "./PageTitleRow";
 import { Button, Chip, SectionLabel, Star, UnderlineInput } from "./ui";
 import { cx } from "./ui/cx";
@@ -61,6 +70,7 @@ export function WikiView({ slug }: { slug: string | null }) {
   const [query, setQuery] = useState("");
   const [compiling, setCompiling] = useState(false);
   const [compileError, setCompileError] = useState<string | null>(null);
+  const [compiled, setCompiled] = useState<WikiCompileSummary | null>(null);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -162,8 +172,9 @@ export function WikiView({ slug }: { slug: string | null }) {
   const handleCompile = useCallback(async () => {
     setCompiling(true);
     setCompileError(null);
+    setCompiled(null);
     try {
-      await compileWiki();
+      setCompiled(await compileWiki());
       setVersion((v) => v + 1);
     } catch (err) {
       setCompileError(err instanceof Error ? err.message : "Failed to compile wiki");
@@ -192,18 +203,29 @@ export function WikiView({ slug }: { slug: string | null }) {
           icon={<MagnifyingGlass size={14} />}
           wrapperClassName="w-[180px]"
         />
-        <Button variant="secondary" onClick={handleCompile} disabled={compiling}>
-          {compiling ? "Compiling…" : "Recompile"}
-        </Button>
+        {!empty && (
+          <Button variant="secondary" onClick={handleCompile} disabled={compiling}>
+            {compiling ? "Compiling…" : "Recompile"}
+          </Button>
+        )}
       </PageTitleRow>
 
       {compileError && <p className="px-8 pt-3 text-[0.8125rem] text-destructive/80">{compileError}</p>}
+      {compiled && !empty && <p className="px-8 pt-3 text-[0.8125rem] text-muted-foreground">{compileNote(compiled)}</p>}
       {graphError && <p className="px-8 pt-3 text-[0.8125rem] text-destructive/80">{graphError}</p>}
 
       {empty ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
           <Star size={14} />
           <p className="font-serif text-[1.25rem] italic text-muted-foreground">No wiki yet. Compile it from your graph.</p>
+          {compiled && (
+            // A compile that produced nothing: say why instead of looking like nothing happened.
+            <p className="max-w-[420px] text-[0.8125rem] text-muted-foreground">
+              Nothing qualifies yet — a concept needs at least {WIKI_MIN_SOURCES} linked sources (or to be marked
+              golden) before it gets a page.
+              {compiled.errors.length > 0 && ` ${compiled.errors.length} ${compiled.errors.length === 1 ? "page" : "pages"} failed to compile.`}
+            </p>
+          )}
           <Button variant="primary" onClick={handleCompile} disabled={compiling}>
             {compiling ? "Compiling…" : "Compile now"}
           </Button>
@@ -361,4 +383,10 @@ export function WikiView({ slug }: { slug: string | null }) {
       )}
     </div>
   );
+}
+
+function compileNote(s: WikiCompileSummary): string {
+  const parts = [`${s.pages_new} new`, `${s.pages_updated} updated`];
+  if (s.errors.length) parts.push(`${s.errors.length} failed`);
+  return `Compiled · ${parts.join(" · ")}`;
 }
