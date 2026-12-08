@@ -10,6 +10,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from app.graph_store.store import graph_db_path
 from app.graph_store.store import init_db as init_graph_db
@@ -45,8 +46,17 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Progress callback: called with one event dict at every phase change and
+# after each feed / judged item. Keys: phase ("fetching" | "filtering" |
+# "judging" | "saving"), done, total, current_label, errors (list of
+# "<source>: <message>" strings so far). Purely observational — the run
+# behaves identically with or without it.
+ProgressCallback = Callable[[dict], None]
+
+
 def refresh_radar(
     data_root: Path, provider: Provider, embeddings_api_key: str, embeddings_model: str = DEFAULT_EMBEDDINGS_MODEL,
+    on_progress: ProgressCallback | None = None,
 ) -> dict:
     """Run one Radar refresh pass across all enabled feed sources.
 
@@ -87,13 +97,26 @@ def refresh_radar(
 
     summary = {}
     combined_items = []  # new items from every enabled source, tagged with their source
+    errors: list[str] = []
+
+    def emit(phase: str, done: int, total: int, current_label: str | None = None) -> None:
+        if on_progress is None:
+            return
+        try:
+            on_progress({
+                "phase": phase, "done": done, "total": total,
+                "current_label": current_label, "errors": list(errors),
+            })
+        except Exception:  # noqa: BLE001 - a broken progress listener must never break the run
+            logger.exception("Radar progress callback failed")
+
+    enabled_sources = [s for s in list_feed_sources(db_path) if s["enabled"]]
+    emit("fetching", 0, len(enabled_sources))
 
     # Pass 1: fetch + dedup. A source's fetch status is settled here and
     # does not depend on later coarse-filter/judge outcomes.
-    for source in list_feed_sources(db_path):
-        if not source["enabled"]:
-            continue
-
+    for index, source in enumerate(enabled_sources):
+        emit("fetching", index, len(enabled_sources), source["name"])
         try:
             raw_items = fetch_feed_items(source["url"])
             new_items = filter_new_items(raw_items, seen_urls)
@@ -103,12 +126,16 @@ def refresh_radar(
                 db_path, source["id"], status="error", error=str(exc), fetched_at=_now_iso()
             )
             summary[source["name"]] = {"fetched": 0, "new": 0, "error": str(exc)}
+            errors.append(f"{source['name']}: {exc}")
             continue
 
         update_feed_source_fetch_status(db_path, source["id"], status="ok", error=None, fetched_at=_now_iso())
         summary[source["name"]] = {"fetched": len(raw_items), "new": 0, "error": None}
         for item in new_items:
             combined_items.append({**item, "_source_id": source["id"], "_source_name": source["name"]})
+
+    emit("fetching", len(enabled_sources), len(enabled_sources))
+    emit("filtering", 0, len(combined_items))
 
     # Pass 2: coarse-filter the combined pool exactly once per run (not once
     # per source), so at most top_n items get the expensive full-content
@@ -152,8 +179,11 @@ def refresh_radar(
             status="rejected",
         )
 
-    for item in shortlist:
+    emit("filtering", len(combined_items), len(combined_items))
+    emit("judging", 0, len(shortlist))
+    for index, item in enumerate(shortlist):
         source_name = item["_source_name"]
+        emit("judging", index, len(shortlist), f"{source_name} — {item['title']}")
         try:
             html = fetch_url(item["url"])
             article_text = extract_content(html, item["url"], data_root)
@@ -165,6 +195,8 @@ def refresh_radar(
             # may include items from other, healthy sources).
             logger.warning("Radar judgment failed url=%s error=%s", item["url"], exc)
             summary[source_name]["error"] = str(exc)
+            if f"{source_name}: {exc}" not in errors:
+                errors.append(f"{source_name}: {exc}")
             continue
         except Exception as exc:  # noqa: BLE001 - any other per-item failure must not break the run
             logger.warning("Radar judgment failed url=%s error=%s", item["url"], exc)
@@ -230,4 +262,7 @@ def refresh_radar(
             summary[source_name]["new"] += 1
             seen_urls.add(item["url"])
 
+    emit("judging", len(shortlist), len(shortlist))
+    emit("saving", 0, 1)
+    emit("saving", 1, 1)
     return summary
