@@ -132,10 +132,16 @@ def update_feed_source(
         conn.commit()
 
 
-def update_feed_source_fetch_status(db_path: Path, source_id: str, *, status: str, error: str | None, fetched_at: str) -> None:
+def update_feed_source_fetch_status(
+    db_path: Path, source_id: str, *, status: str, error: str | None, fetched_at: str | None = None,
+) -> None:
+    """fetched_at=None leaves last_fetched_at as it was. last_fetched_at is the
+    last fetch whose items reached ranking, and the Gmail source reads mail
+    from that point on, so a failed refresh must not advance it."""
     with _connect(db_path) as conn:
         conn.execute(
-            "UPDATE feed_sources SET last_fetch_status = ?, last_fetch_error = ?, last_fetched_at = ? WHERE id = ?",
+            "UPDATE feed_sources SET last_fetch_status = ?, last_fetch_error = ?,"
+            " last_fetched_at = COALESCE(?, last_fetched_at) WHERE id = ?",
             (status, error, fetched_at, source_id),
         )
         conn.commit()
