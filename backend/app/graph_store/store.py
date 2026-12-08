@@ -63,6 +63,18 @@ CREATE TABLE IF NOT EXISTS watchlist (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS concept_annotations (
+  id TEXT PRIMARY KEY,
+  concept_id TEXT NOT NULL REFERENCES concepts(id),
+  related_term TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('merge', 'keep_separate')),
+  author TEXT NOT NULL DEFAULT 'human' CHECK (author IN ('human')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_concept_annotations_concept ON concept_annotations(concept_id);
 """
 
 
@@ -279,6 +291,26 @@ def repoint_concept_highlights(db_path: Path, old_concept_id: str, new_concept_i
         conn.commit()
 
 
+def repoint_concept_annotations(db_path: Path, old_concept_id: str, new_concept_id: str) -> None:
+    """Retarget old_concept_id's annotation rows to new_concept_id — called
+    alongside repoint_concept_highlights when a review-queue merge deletes
+    old_concept_id, so a human's annotation doesn't outlive the concept it was
+    attached to. Without this, an annotation on a later-merged candidate
+    becomes permanently invisible: list_concept_annotations only ever queries
+    by concept_id, so a row still pointing at a deleted id is never surfaced
+    in the frontend panel, never fed into future dedup prompts, and not even
+    reachable via DELETE /graph/annotations/{id} (the UI can't list it to get
+    an id to delete) — see whole-branch review Finding 1. Unlike
+    repoint_concept_highlights, no OR IGNORE is needed: concept_annotations
+    has no unique index for a plain UPDATE to collide with."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE concept_annotations SET concept_id = ? WHERE concept_id = ?",
+            (new_concept_id, old_concept_id),
+        )
+        conn.commit()
+
+
 def repoint_edges(db_path: Path, old_concept_id: str, new_concept_id: str) -> None:
     """Retarget any edge endpoints pointing at old_concept_id, e.g. before
     deleting a concept merged into another — otherwise the deleted concept's
@@ -458,4 +490,70 @@ def delete_watchlist_entry(db_path: Path, entry_id: str) -> None:
     stays in the graph; only the watchlist's tracking of it goes away)."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM watchlist WHERE id = ?", (entry_id,))
+        conn.commit()
+
+
+def insert_concept_annotation(
+    db_path: Path, annotation_id: str, concept_id: str, related_term: str, comment: str,
+    decision: str, created_at: str,
+) -> None:
+    """Write one annotation row. Always author='human' — see Global Constraints
+    in the design doc for why 'agent' is reserved for a future phase. Callers
+    writing a symmetric keep_separate pair (see routers/graph.py) call this
+    twice with swapped concept_id/related_term."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO concept_annotations (id, concept_id, related_term, comment, decision, author, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'human', ?, ?)",
+            (annotation_id, concept_id, related_term, comment, decision, created_at, created_at),
+        )
+        conn.commit()
+
+
+def _row_to_annotation_dict(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "concept_id": row["concept_id"],
+        "related_term": row["related_term"],
+        "comment": row["comment"],
+        "decision": row["decision"],
+        "author": row["author"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_concept_annotations(db_path: Path, concept_id: str) -> list[dict]:
+    """Newest-first, matching the GraphNodePanel display order and the
+    dedup pipeline's "3 most recent" cap (app/concept_graph/pipeline.py)."""
+    with _connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM concept_annotations WHERE concept_id = ? ORDER BY created_at DESC",
+            (concept_id,),
+        ).fetchall()
+        return [_row_to_annotation_dict(r) for r in rows]
+
+
+def get_concept_annotation(db_path: Path, annotation_id: str) -> dict | None:
+    with _connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM concept_annotations WHERE id = ?", (annotation_id,)).fetchone()
+        return _row_to_annotation_dict(row) if row else None
+
+
+def update_concept_annotation(db_path: Path, annotation_id: str, comment: str, updated_at: str) -> None:
+    """A human editing their own note — no approval step, unlike the future
+    agent-proposed-edit phase this design deliberately defers."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE concept_annotations SET comment = ?, updated_at = ? WHERE id = ?",
+            (comment, updated_at, annotation_id),
+        )
+        conn.commit()
+
+
+def delete_concept_annotation(db_path: Path, annotation_id: str) -> None:
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM concept_annotations WHERE id = ?", (annotation_id,))
         conn.commit()

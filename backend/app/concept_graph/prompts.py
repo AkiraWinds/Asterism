@@ -119,10 +119,25 @@ def parse_extraction_response(raw: str) -> list[dict]:
     return _validate_shape(parsed, _EXTRACTION_KEYS, "extraction")
 
 
+def _format_annotation_line(annotation: dict) -> str:
+    """Format a single annotation as an indented line to be rendered beneath
+    its neighbor in the prompt. Uses different verbs based on the decision
+    (merged_with vs kept_separate_from).
+    """
+    verb = "merged with" if annotation["decision"] == "merge" else "kept separate from"
+    return f'  [prior note, {verb} "{annotation["related_term"]}": "{annotation["comment"]}"]'
+
+
 def build_dedup_prompt(
-    candidate_term: str, candidate_definition: str, candidate_note: str | None, neighbors: list[dict]
+    candidate_term: str, candidate_definition: str, candidate_note: str | None, neighbors: list[dict],
+    neighbor_annotations: dict[str, list[dict]] | None = None,
 ) -> str:
-    neighbor_lines = "\n".join(f"- {n['id']}: {n['term']} — {n['definition']}" for n in neighbors)
+    neighbor_annotations = neighbor_annotations or {}
+    neighbor_lines: list[str] = []
+    for n in neighbors:
+        neighbor_lines.append(f"- {n['id']}: {n['term']} — {n['definition']}")
+        for annotation in neighbor_annotations.get(n["id"], []):
+            neighbor_lines.append(_format_annotation_line(annotation))
     parts = [
         "You are deduplicating concept nodes in a personal knowledge graph. "
         "Compare the candidate concept below against each existing neighbor and "
@@ -131,14 +146,17 @@ def build_dedup_prompt(
         "neighbor (e.g. 'same idea as X but more specific'), that note's assertion "
         "should override an otherwise-ambiguous embedding similarity score and count "
         "as high confidence — do not downgrade confidence just because the definitions "
-        "alone look different. For every neighbor, also classify the relationship between "
+        "alone look different. A neighbor may also carry a prior human annotation from an "
+        "earlier review-queue decision (shown as an annotated line beneath it) — "
+        "weigh a directly relevant one the same way, as an override signal rather than mere "
+        "context. For every neighbor, also classify the relationship between "
         "the candidate and that neighbor from their definitions (and the note, when "
         "present): contradicts, extends, related_to, or none.",
         f"## Candidate concept\n\n{candidate_term}: {candidate_definition}",
     ]
     if candidate_note:
         parts.append(f"## Candidate's note\n\n{candidate_note}")
-    parts.append(f"## Existing neighbors\n\n{neighbor_lines}")
+    parts.append("## Existing neighbors\n\n" + "\n".join(neighbor_lines))
     parts.append(
         "Respond with JSON only: a list of objects with keys existing_concept_id, "
         "judgment (one of same/related_distinct/new), confidence (high/medium), "

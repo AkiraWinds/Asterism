@@ -6,29 +6,35 @@ import pytest
 
 from app.graph_store.store import (
     delete_concept,
+    delete_concept_annotation,
     delete_concept_highlights_for_highlight,
     delete_concept_sources_for_source,
     delete_review_queue_entry,
     delete_watchlist_entry,
     get_concept,
+    get_concept_annotation,
     get_review_queue_entry,
     get_watchlist_entry,
     graph_db_path,
     init_db,
     insert_concept,
+    insert_concept_annotation,
     insert_edge,
     insert_review_queue_entry,
     insert_watchlist_entry,
     link_concept_highlight,
     link_concept_source,
     list_concepts,
+    list_concept_annotations,
     list_edges,
     list_review_queue,
     list_watchlist_entries,
     nearest_neighbors,
+    repoint_concept_annotations,
     repoint_concept_highlights,
     repoint_edges,
     set_concept_golden,
+    update_concept_annotation,
     update_watchlist_entry,
 )
 
@@ -425,3 +431,91 @@ def test_delete_watchlist_entry_does_not_delete_resolved_concept(tmp_path: Path)
     delete_watchlist_entry(db_path, "w_1")
 
     assert get_concept(db_path, "c_1") is not None
+
+
+def test_insert_and_list_concept_annotations(tmp_path: Path):
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "Graders", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(
+        db_path, "ca_1", "c_1", "LLM-as-judge",
+        "graders can be deterministic scoring functions too, not just LLM-as-judge",
+        "keep_separate", "2026-09-11T00:00:01Z",
+    )
+
+    annotations = list_concept_annotations(db_path, "c_1")
+
+    assert len(annotations) == 1
+    assert annotations[0]["id"] == "ca_1"
+    assert annotations[0]["concept_id"] == "c_1"
+    assert annotations[0]["related_term"] == "LLM-as-judge"
+    assert annotations[0]["decision"] == "keep_separate"
+    assert annotations[0]["author"] == "human"
+    assert annotations[0]["created_at"] == "2026-09-11T00:00:01Z"
+    assert annotations[0]["updated_at"] == "2026-09-11T00:00:01Z"
+
+
+def test_list_concept_annotations_orders_newest_first(tmp_path: Path):
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "Graders", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(db_path, "ca_old", "c_1", "X", "older note", "keep_separate", "2026-09-11T00:00:01Z")
+    insert_concept_annotation(db_path, "ca_new", "c_1", "Y", "newer note", "keep_separate", "2026-09-11T00:00:02Z")
+
+    annotations = list_concept_annotations(db_path, "c_1")
+
+    assert [a["id"] for a in annotations] == ["ca_new", "ca_old"]
+
+
+def test_list_concept_annotations_returns_empty_for_concept_with_none(tmp_path: Path):
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "Graders", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    assert list_concept_annotations(db_path, "c_1") == []
+
+
+def test_get_concept_annotation_returns_none_for_unknown_id(tmp_path: Path):
+    db_path = _new_db(tmp_path)
+    assert get_concept_annotation(db_path, "does-not-exist") is None
+
+
+def test_update_concept_annotation_sets_comment_and_bumps_updated_at(tmp_path: Path):
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "Graders", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(db_path, "ca_1", "c_1", "X", "original comment", "merge", "2026-09-11T00:00:01Z")
+
+    update_concept_annotation(db_path, "ca_1", "edited comment", "2026-09-11T01:00:00Z")
+
+    updated = get_concept_annotation(db_path, "ca_1")
+    assert updated["comment"] == "edited comment"
+    assert updated["updated_at"] == "2026-09-11T01:00:00Z"
+
+
+def test_delete_concept_annotation_removes_row(tmp_path: Path):
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "Graders", "def", [0.1], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(db_path, "ca_1", "c_1", "X", "comment", "merge", "2026-09-11T00:00:01Z")
+
+    delete_concept_annotation(db_path, "ca_1")
+
+    assert get_concept_annotation(db_path, "ca_1") is None
+
+
+def test_repoint_concept_annotations_moves_row_to_survivor(tmp_path: Path):
+    """A candidate concept's annotation must move with it when a review-queue
+    merge deletes the candidate — otherwise it becomes permanently invisible,
+    since list_concept_annotations only ever queries by concept_id (see
+    whole-branch review Finding 1)."""
+    db_path = _new_db(tmp_path)
+    insert_concept(db_path, "c_1", "LLM-as-judge", "def", [0.1], False, "2026-09-15T00:00:00Z")
+    insert_concept(db_path, "c_2", "Graders", "def", [0.2], False, "2026-09-15T00:00:01Z")
+    insert_concept_annotation(
+        db_path, "ca_1", "c_2", "LLM-as-judge",
+        "keep these separate, graders are broader than LLM-as-judge",
+        "keep_separate", "2026-09-15T00:00:02Z",
+    )
+
+    repoint_concept_annotations(db_path, "c_2", "c_1")
+
+    assert list_concept_annotations(db_path, "c_2") == []
+    survivor_annotations = list_concept_annotations(db_path, "c_1")
+    assert len(survivor_annotations) == 1
+    assert survivor_annotations[0]["id"] == "ca_1"
+    assert survivor_annotations[0]["concept_id"] == "c_1"

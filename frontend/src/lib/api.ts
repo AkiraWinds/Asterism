@@ -348,14 +348,47 @@ export async function getReviewQueue(): Promise<ReviewQueueEntry[]> {
 
 export async function resolveReviewQueueEntry(
   entryId: string,
-  action: "merge" | "keep_separate"
+  action: "merge" | "keep_separate",
+  comment?: string
 ): Promise<void> {
   const res = await fetch(`${BACKEND_URL}/graph/review-queue/${entryId}/resolve`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(comment ? { action, comment } : { action }),
   });
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to resolve review queue entry"));
+}
+
+export interface ConceptAnnotation {
+  id: string;
+  concept_id: string;
+  related_term: string;
+  comment: string;
+  decision: "merge" | "keep_separate";
+  author: "human";
+  created_at: string;
+  updated_at: string;
+}
+
+export async function getConceptAnnotations(conceptId: string): Promise<ConceptAnnotation[]> {
+  const res = await fetch(`${BACKEND_URL}/graph/annotations/${conceptId}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to load annotations"));
+  return res.json();
+}
+
+export async function updateConceptAnnotation(id: string, comment: string): Promise<ConceptAnnotation> {
+  const res = await fetch(`${BACKEND_URL}/graph/annotations/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ comment }),
+  });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to update annotation"));
+  return res.json();
+}
+
+export async function deleteConceptAnnotation(id: string): Promise<void> {
+  const res = await fetch(`${BACKEND_URL}/graph/annotations/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to delete annotation"));
 }
 
 export interface WikiPageAspect {

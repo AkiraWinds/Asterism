@@ -31,6 +31,7 @@ from app.graph_store.store import (
     insert_review_queue_entry,
     link_concept_highlight,
     link_concept_source,
+    list_concept_annotations,
     nearest_neighbors,
 )
 from app.providers.base import Provider, ProviderConfigError, ProviderError, ProviderMissingError
@@ -63,6 +64,12 @@ def _now_iso() -> str:
 # item against. No similarity floor is applied here — see nearest_neighbors'
 # docstring in graph_store/store.py; this only bounds candidate count.
 NEIGHBOR_TOP_K = 3
+
+# How many of a neighbor's stored annotations are included in the dedup
+# prompt, newest-first — bounds prompt growth on a concept that accumulates
+# many annotations over time. No config surface; local constant like
+# NEIGHBOR_TOP_K above it.
+NEIGHBOR_ANNOTATION_LIMIT = 3
 
 
 def _complete_with_retry(
@@ -195,8 +202,14 @@ def _dedupe_and_insert(
                 continue
 
             neighbor_payload = [{"id": c["id"], "term": c["term"], "definition": c["definition"]} for c, _, _ in neighbors]
+            neighbor_annotations = {
+                c["id"]: list_concept_annotations(db_path, c["id"])[:NEIGHBOR_ANNOTATION_LIMIT]
+                for c, _, _ in neighbors
+            }
             judgments = _complete_with_retry(
-                llm_provider, build_dedup_prompt(item["term"], item["definition"], note, neighbor_payload), parse_dedup_response,
+                llm_provider,
+                build_dedup_prompt(item["term"], item["definition"], note, neighbor_payload, neighbor_annotations),
+                parse_dedup_response,
             )
 
             best = _select_judgment(judgments)

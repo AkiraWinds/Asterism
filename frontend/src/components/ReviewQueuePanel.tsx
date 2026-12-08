@@ -19,6 +19,7 @@ export function ReviewQueuePanel({ onResolved }: { onResolved?: () => void }) {
   const [nodesById, setNodesById] = useState<Map<string, GraphViewNode>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [comments, setComments] = useState<Record<string, string>>({});
 
   useEffect(() => {
     Promise.all([getReviewQueue(), getGraph()])
@@ -34,8 +35,14 @@ export function ReviewQueuePanel({ onResolved }: { onResolved?: () => void }) {
     setResolvingId(entryId);
     setError(null);
     try {
-      await resolveReviewQueueEntry(entryId, action);
+      const comment = comments[entryId]?.trim();
+      await resolveReviewQueueEntry(entryId, action, comment || undefined);
       setEntries((prev) => (prev ?? []).filter((e) => e.id !== entryId));
+      setComments((prev) => {
+        const next = { ...prev };
+        delete next[entryId];
+        return next;
+      });
       onResolved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to resolve entry");
@@ -93,6 +100,13 @@ export function ReviewQueuePanel({ onResolved }: { onResolved?: () => void }) {
                 </div>
               </div>
               <p className="mt-2 text-xs italic text-neutral-500 dark:text-neutral-400">{entry.llm_judgment}</p>
+              <textarea
+                value={comments[entry.id] ?? ""}
+                onChange={(e) => setComments((prev) => ({ ...prev, [entry.id]: e.target.value }))}
+                placeholder="Optional note — why keep separate / merge? (kept for future dedup judgments)"
+                rows={2}
+                className="mt-2 w-full rounded border border-neutral-300 bg-white p-2 text-xs text-neutral-700 placeholder:text-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+              />
               <div className="mt-2 flex gap-2">
                 <button
                   type="button"

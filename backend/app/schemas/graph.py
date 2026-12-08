@@ -74,6 +74,22 @@ class ReviewQueueEntry(BaseModel):
 
 class ReviewQueueResolveRequest(BaseModel):
     action: Literal["merge", "keep_separate"]
+    comment: str | None = None
+
+
+class ConceptAnnotation(BaseModel):
+    id: str
+    concept_id: str
+    related_term: str
+    comment: str
+    decision: Literal["merge", "keep_separate"]
+    author: Literal["human"]
+    created_at: str
+    updated_at: str
+
+
+class ConceptAnnotationUpdateRequest(BaseModel):
+    comment: str
 
 
 class HighlightProcessResult(BaseModel):

@@ -192,3 +192,45 @@ def test_parse_dedup_response_raises_on_invalid_relationship():
     ])
     with pytest.raises(ValueError):
         parse_dedup_response(raw)
+
+
+def test_build_dedup_prompt_includes_neighbor_annotation():
+    neighbors = [{"id": "c_1", "term": "LLM-as-judge", "definition": "def"}]
+    neighbor_annotations = {
+        "c_1": [{
+            "related_term": "Graders",
+            "comment": "graders can be deterministic scoring functions too, not just LLM-as-judge",
+            "decision": "keep_separate",
+        }]
+    }
+    prompt = build_dedup_prompt("Graders", "def", None, neighbors, neighbor_annotations)
+    assert "kept separate from" in prompt
+    assert "graders can be deterministic scoring functions too" in prompt
+
+
+def test_build_dedup_prompt_formats_merge_annotation_differently_from_keep_separate():
+    neighbors = [{"id": "c_1", "term": "X", "definition": "def"}]
+    neighbor_annotations = {"c_1": [{"related_term": "Y", "comment": "same idea", "decision": "merge"}]}
+    prompt = build_dedup_prompt("Z", "def", None, neighbors, neighbor_annotations)
+    assert "merged with" in prompt
+
+
+def test_build_dedup_prompt_omits_annotation_block_when_none_given():
+    neighbors = [{"id": "c_1", "term": "X", "definition": "def"}]
+    prompt = build_dedup_prompt("Z", "def", None, neighbors)
+    assert "prior note" not in prompt
+
+
+def test_build_dedup_prompt_caps_nothing_itself_renders_whatever_list_it_is_given():
+    # Capping to 3 is the pipeline's responsibility (see concept_graph/pipeline.py's
+    # NEIGHBOR_ANNOTATION_LIMIT) — build_dedup_prompt just renders whatever list it
+    # receives, so a 2-item list here should produce exactly 2 annotation lines.
+    neighbors = [{"id": "c_1", "term": "X", "definition": "def"}]
+    neighbor_annotations = {
+        "c_1": [
+            {"related_term": "A", "comment": "first", "decision": "keep_separate"},
+            {"related_term": "B", "comment": "second", "decision": "keep_separate"},
+        ]
+    }
+    prompt = build_dedup_prompt("Z", "def", None, neighbors, neighbor_annotations)
+    assert prompt.count("prior note") == 2

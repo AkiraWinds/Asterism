@@ -12,7 +12,15 @@ from app.concept_graph.pipeline import (
     _RELATIONSHIP_TO_EDGE_TYPE,
 )
 from app.concept_graph.prompts import parse_extraction_response
-from app.graph_store.store import graph_db_path, init_db, list_concepts, list_edges, list_review_queue
+from app.graph_store.store import (
+    graph_db_path,
+    init_db,
+    insert_concept,
+    insert_concept_annotation,
+    list_concepts,
+    list_edges,
+    list_review_queue,
+)
 from app.providers.base import Provider, ProviderConfigError
 from app.schemas.analysis import Concept
 from app.schemas.highlight import Highlight
@@ -830,3 +838,108 @@ def test_related_distinct_new_concept_is_grounded_via_web_search(tmp_path, monke
     assert len(result.concepts) == 1
     assert "grounded description of original vs derived data" in result.concepts[0].definition
     assert result.concepts[0].definition != "def"
+
+
+def test_process_highlight_includes_neighbor_annotation_in_dedup_prompt(tmp_path: Path):
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_existing", "Graders", "Deterministic scoring functions.", [0.1, 0.2], False, "2026-09-11T00:00:00Z")
+    insert_concept_annotation(
+        db_path, "ca_1", "c_existing", "LLM-as-judge",
+        "graders can be deterministic scoring functions too, not just LLM-as-judge",
+        "keep_separate", "2026-09-11T00:00:01Z",
+    )
+
+    provider = MagicMock()
+    provider.complete.side_effect = [
+        json.dumps([{"term": "LLM-as-judge", "definition": "Using an LLM to score outputs.", "self_relevant": False}]),
+        json.dumps([{
+            "existing_concept_id": "c_existing", "judgment": "new", "confidence": "high",
+            "relationship": "related_to", "summary": "distinct from Graders",
+        }]),
+    ]
+
+    import app.concept_graph.pipeline as pipeline_module
+    from app.concept_graph.prompts import build_dedup_prompt as original_build_dedup_prompt
+    captured_prompts = []
+
+    def _capture_and_delegate(*args, **kwargs):
+        prompt = original_build_dedup_prompt(*args, **kwargs)
+        captured_prompts.append(prompt)
+        return prompt
+
+    with patch("app.concept_graph.pipeline.embed_text", return_value=[0.1, 0.2]), \
+         patch.object(pipeline_module, "build_dedup_prompt", side_effect=_capture_and_delegate):
+        process_highlight(tmp_path, "source_a", _make_highlight(quote="LLMs score outputs"), provider, "sk-embed")
+
+    assert len(captured_prompts) == 1
+    assert "kept separate from" in captured_prompts[0]
+    assert "graders can be deterministic scoring functions too" in captured_prompts[0]
+
+
+def test_process_highlight_dedup_prompt_has_no_annotation_block_when_neighbor_has_none(tmp_path: Path):
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_existing", "RAG", "Retrieval-augmented generation.", [0.1, 0.2], False, "2026-09-11T00:00:00Z")
+
+    provider = MagicMock()
+    provider.complete.side_effect = [
+        json.dumps([{"term": "GraphRAG", "definition": "RAG over a graph.", "self_relevant": False}]),
+        json.dumps([{
+            "existing_concept_id": "c_existing", "judgment": "new", "confidence": "high",
+            "relationship": "related_to", "summary": "distinct from RAG",
+        }]),
+    ]
+
+    import app.concept_graph.pipeline as pipeline_module
+    from app.concept_graph.prompts import build_dedup_prompt as original_build_dedup_prompt
+    captured_prompts = []
+
+    def _capture_and_delegate(*args, **kwargs):
+        prompt = original_build_dedup_prompt(*args, **kwargs)
+        captured_prompts.append(prompt)
+        return prompt
+
+    with patch("app.concept_graph.pipeline.embed_text", return_value=[0.1, 0.2]), \
+         patch.object(pipeline_module, "build_dedup_prompt", side_effect=_capture_and_delegate):
+        process_highlight(tmp_path, "source_a", _make_highlight(quote="graph-based retrieval"), provider, "sk-embed")
+
+    assert len(captured_prompts) == 1
+    assert "prior note" not in captured_prompts[0]
+
+
+def test_process_highlight_dedup_prompt_caps_neighbor_annotations_at_3_newest(tmp_path: Path):
+    db_path = graph_db_path(tmp_path)
+    init_db(db_path)
+    insert_concept(db_path, "c_existing", "RAG", "Retrieval-augmented generation.", [0.1, 0.2], False, "2026-09-11T00:00:00Z")
+    for i in range(5):
+        insert_concept_annotation(
+            db_path, f"ca_{i}", "c_existing", "X", f"note {i}", "keep_separate", f"2026-09-11T00:0{i}:00Z",
+        )
+
+    provider = MagicMock()
+    provider.complete.side_effect = [
+        json.dumps([{"term": "GraphRAG", "definition": "RAG over a graph.", "self_relevant": False}]),
+        json.dumps([{
+            "existing_concept_id": "c_existing", "judgment": "new", "confidence": "high",
+            "relationship": "related_to", "summary": "distinct from RAG",
+        }]),
+    ]
+
+    import app.concept_graph.pipeline as pipeline_module
+    from app.concept_graph.prompts import build_dedup_prompt as original_build_dedup_prompt
+    captured_prompts = []
+
+    def _capture_and_delegate(*args, **kwargs):
+        prompt = original_build_dedup_prompt(*args, **kwargs)
+        captured_prompts.append(prompt)
+        return prompt
+
+    with patch("app.concept_graph.pipeline.embed_text", return_value=[0.1, 0.2]), \
+         patch.object(pipeline_module, "build_dedup_prompt", side_effect=_capture_and_delegate):
+        process_highlight(tmp_path, "source_a", _make_highlight(quote="graph-based retrieval"), provider, "sk-embed")
+
+    assert captured_prompts[0].count("prior note") == 3
+    # Newest-first: note 4 is newest, so notes 4/3/2 should be included, not 1/0.
+    assert "note 4" in captured_prompts[0]
+    assert "note 0" not in captured_prompts[0]
