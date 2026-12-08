@@ -14,6 +14,7 @@ The label is opened read-only and messages fetched with BODY.PEEK, so Radar
 never marks a newsletter as read or changes it in any way.
 """
 
+import base64
 import email
 import imaplib
 import json
@@ -35,7 +36,8 @@ logger = logging.getLogger(__name__)
 GMAIL_SCHEME = "gmail:"
 IMAP_HOST = "imap.gmail.com"
 # First run (no last_fetched_at yet) looks back this far; later runs read
-# from the last fetch's date, so a few skipped days (laptop asleep) still
+# from the last successful fetch's date (see refresh_radar for when that
+# advances), so a few skipped days (laptop asleep) or a failed refresh still
 # get picked up.
 FIRST_RUN_LOOKBACK_DAYS = 3
 MAX_EMAIL_CHARS = 30000
@@ -131,11 +133,33 @@ def extract_stories(provider: Provider, newsletter_name: str, text: str) -> list
     raise NewsletterFetchError(f"Failed to read stories from {newsletter_name!r} after {MAX_ATTEMPTS} attempts: {last_error}")
 
 
+def _imap_utf7(name: str) -> str:
+    """Mailbox name in IMAP's modified UTF-7 (RFC 3501 5.1.3), the only form
+    Gmail accepts for non-ASCII labels (e.g. 订阅 -> &i6KWBQ-). imaplib sends
+    commands as ASCII and has no encoder of its own."""
+    out, pending = [], []
+
+    def flush():
+        if pending:
+            b64 = base64.b64encode("".join(pending).encode("utf-16-be")).decode().rstrip("=")
+            out.append("&" + b64.replace("/", ",") + "-")
+            pending.clear()
+
+    for ch in name:
+        if " " <= ch <= "~":
+            flush()
+            out.append("&-" if ch == "&" else ch)
+        else:
+            pending.append(ch)
+    flush()
+    return "".join(out)
+
+
 def _fetch_messages(address: str, app_password: str, label: str, since: datetime) -> list[Message]:
     try:
         with imaplib.IMAP4_SSL(IMAP_HOST) as imap:
             imap.login(address, app_password)
-            status, _ = imap.select(f'"{label}"', readonly=True)
+            status, _ = imap.select(f'"{_imap_utf7(label)}"', readonly=True)
             if status != "OK":
                 raise NewsletterFetchError(f"Gmail label {label!r} not found")
             _, data = imap.search(None, "SINCE", since.strftime("%d-%b-%Y"))

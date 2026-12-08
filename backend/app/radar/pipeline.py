@@ -113,6 +113,7 @@ def refresh_radar(
 
     summary = {}
     combined_items = []  # new items from every enabled source, tagged with their source
+    fetched_ok = {}  # source_id -> when its successful fetch started
 
     # Pass 1: fetch + dedup. A source's fetch status is settled here and
     # does not depend on later coarse-filter/judge outcomes.
@@ -120,6 +121,7 @@ def refresh_radar(
         if not source["enabled"]:
             continue
 
+        fetch_started = _now_iso()
         try:
             if is_gmail_source(source["url"]):
                 raw_items = fetch_newsletter_items(source, data_root, provider)
@@ -128,13 +130,16 @@ def refresh_radar(
             new_items = filter_new_items(raw_items, seen_urls)
         except Exception as exc:  # noqa: BLE001 - any per-source fetch/dedup failure (bad feed XML, malformed entry, network error, ...) must not abort the run
             logger.warning("Radar fetch failed source=%s error=%s", source["name"], exc)
-            update_feed_source_fetch_status(
-                db_path, source["id"], status="error", error=str(exc), fetched_at=_now_iso()
-            )
+            update_feed_source_fetch_status(db_path, source["id"], status="error", error=str(exc))
             summary[source["name"]] = {"fetched": 0, "new": 0, "error": str(exc)}
             continue
 
-        update_feed_source_fetch_status(db_path, source["id"], status="ok", error=None, fetched_at=_now_iso())
+        # last_fetched_at is only advanced once these items reach ranking
+        # (below): the Gmail source reads mail since last_fetched_at, so
+        # advancing it on a run whose coarse filter then fails would drop
+        # those newsletters for good.
+        update_feed_source_fetch_status(db_path, source["id"], status="ok", error=None)
+        fetched_ok[source["id"]] = fetch_started
         summary[source["name"]] = {"fetched": len(raw_items), "new": 0, "error": None}
         for item in new_items:
             combined_items.append({**item, "_source_id": source["id"], "_source_name": source["name"]})
@@ -148,7 +153,8 @@ def refresh_radar(
     # writer) — none of that is attributable to a single source anymore
     # since this is now a single run-level call, so any failure here just
     # means no items get judged this run; the pass-1 fetch-status bookkeeping
-    # above is unaffected.
+    # above is unaffected, but last_fetched_at stays put so the next run
+    # retries these items.
     try:
         shortlist, below_cut = coarse_filter(
             g_db_path, embeddings_api_key, combined_items, boost_terms,
@@ -157,6 +163,9 @@ def refresh_radar(
     except Exception as exc:  # noqa: BLE001 - a run-level coarse-filter failure must not abort the run or discard pass-1 results
         logger.warning("Radar coarse filter failed error=%s", exc)
         shortlist, below_cut = [], []
+    else:
+        for source_id, started in fetched_ok.items():
+            update_feed_source_fetch_status(db_path, source_id, status="ok", error=None, fetched_at=started)
 
     # Items that got embedded but didn't make the top-N cut are candidates
     # forever unless persisted here — without this, they'd be re-fetched,

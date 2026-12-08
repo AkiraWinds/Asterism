@@ -127,3 +127,11 @@ def test_since_reads_from_last_fetch_or_looks_back_on_first_run():
     from datetime import datetime, timedelta, timezone
 
     assert abs((datetime.now(timezone.utc) - first) - timedelta(days=newsletters.FIRST_RUN_LOOKBACK_DAYS)) < timedelta(minutes=1)
+
+
+def test_imap_utf7_encodes_non_ascii_labels_the_way_gmail_names_them():
+    # Values are Gmail's own LIST output for these labels.
+    assert newsletters._imap_utf7("Newsletters") == "Newsletters"
+    assert newsletters._imap_utf7("订阅") == "&i6KWBQ-"
+    assert newsletters._imap_utf7("学习/claude code") == "&W2ZOYA-/claude code"
+    assert newsletters._imap_utf7("R&D") == "R&-D"

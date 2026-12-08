@@ -10,6 +10,7 @@ from app.radar_store.store import (
     list_feed_sources,
     list_new_radar_items,
     radar_db_path,
+    update_feed_source_fetch_status,
 )
 
 
@@ -381,3 +382,60 @@ def test_refresh_radar_reads_gmail_sources_with_newsletter_fetcher(tmp_path: Pat
 
     assert seen["url"] == "gmail:Newsletters"
     assert summary["Newsletters"] == {"fetched": 1, "new": 0, "error": None}
+
+
+def _last_fetched_at(db_path: Path, source_id: str):
+    return next(s for s in list_feed_sources(db_path) if s["id"] == source_id)["last_fetched_at"]
+
+
+def test_refresh_radar_failed_fetch_keeps_last_fetched_at(tmp_path: Path, monkeypatch):
+    # The Gmail source reads mail since last_fetched_at, so a failed fetch
+    # advancing it would silently skip the mail that arrived meanwhile.
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Src", "https://a.example.com/rss", "2026-08-02T00:00:00+00:00")
+    update_feed_source_fetch_status(db_path, "s1", status="ok", error=None, fetched_at="2026-12-01T08:00:00+00:00")
+
+    def _fetch(url):
+        raise FeedFetchError("bad login")
+
+    monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", _fetch)
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    source = next(s for s in list_feed_sources(db_path) if s["id"] == "s1")
+    assert source["last_fetch_status"] == "error"
+    assert source["last_fetched_at"] == "2026-12-01T08:00:00+00:00"
+
+
+def test_refresh_radar_coarse_filter_failure_keeps_last_fetched_at(tmp_path: Path, monkeypatch):
+    # Fetched items never reach ranking when the coarse filter fails (e.g. a
+    # bad embeddings key), so the next run has to fetch them again.
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Src", "https://a.example.com/rss", "2026-08-02T00:00:00+00:00")
+    update_feed_source_fetch_status(db_path, "s1", status="ok", error=None, fetched_at="2026-12-01T08:00:00+00:00")
+
+    def _coarse_filter(*a, **k):
+        raise RuntimeError("401 invalid api key")
+
+    monkeypatch.setattr(
+        "app.radar.pipeline.fetch_feed_items",
+        lambda url: [{"url": "https://a.example.com/p", "title": "P", "summary": "", "published_at": None}],
+    )
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    monkeypatch.setattr("app.radar.pipeline.coarse_filter", _coarse_filter)
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert _last_fetched_at(db_path, "s1") == "2026-12-01T08:00:00+00:00"
+
+
+def test_refresh_radar_advances_last_fetched_at_once_items_reach_ranking(tmp_path: Path, monkeypatch):
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Src", "https://a.example.com/rss", "2026-08-02T00:00:00+00:00")
+    update_feed_source_fetch_status(db_path, "s1", status="ok", error=None, fetched_at="2026-12-01T08:00:00+00:00")
+
+    monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", lambda url: [])
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+    monkeypatch.setattr("app.radar.pipeline.coarse_filter", lambda *a, **k: ([], []))
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert _last_fetched_at(db_path, "s1") > "2026-12-01T08:00:00+00:00"
