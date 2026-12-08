@@ -226,7 +226,7 @@ export function WikiView({ slug }: { slug: string | null }) {
               {compiled.errors.length > 0 && ` ${compiled.errors.length} ${compiled.errors.length === 1 ? "page" : "pages"} failed to compile.`}
             </p>
           )}
-          <Button onClick={handleCompile} disabled={compiling}>
+          <Button variant="primary" onClick={handleCompile} disabled={compiling}>
             {compiling ? "Compiling…" : "Compile now"}
           </Button>
         </div>

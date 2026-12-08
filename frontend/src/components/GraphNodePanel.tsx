@@ -285,7 +285,7 @@ export function GraphNodePanel({
         <p className="mt-3 font-serif text-[1rem] leading-[1.55] text-foreground">{node.definition}</p>
       )}
       <p className="mt-2 text-[0.75rem] text-muted-foreground">
-        {connectedTo.length + drawnFrom.length} connections
+        {connectedTo.length} {connectedTo.length === 1 ? "connection" : "connections"}
       </p>
 
       {drawnFrom.length > 0 && (

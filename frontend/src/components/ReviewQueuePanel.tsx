@@ -69,7 +69,7 @@ export function ReviewQueuePanel({
           <p className="mt-1.5 text-[0.78125rem] leading-[1.5] text-muted-foreground">{entry.llm_judgment}</p>
         )}
         <div className="mt-3 flex gap-2">
-          <Button disabled={busy} onClick={() => handleResolve(entry.id, "merge")}>
+          <Button variant="primary" disabled={busy} onClick={() => handleResolve(entry.id, "merge")}>
             {busy ? "Working…" : "Merge"}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => handleResolve(entry.id, "keep_separate")}>

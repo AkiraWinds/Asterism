@@ -59,6 +59,18 @@ export function ConceptGraphView({
   // The canvas can't inherit CSS tokens and theme is purely OS-driven via
   // prefers-color-scheme, so mirror that media query here.
   const [isDark, setIsDark] = useState(false);
+  // Canvas `font` can't resolve CSS variables, so read the serif family the
+  // page actually loaded (next/font gives it a hashed name) once on mount.
+  const [serifFamily, setSerifFamily] = useState("Georgia, serif");
+  useEffect(() => {
+    const probe = document.createElement("span");
+    probe.className = "font-serif";
+    document.body.appendChild(probe);
+    setSerifFamily(getComputedStyle(probe).fontFamily || "Georgia, serif");
+    probe.remove();
+  }, []);
+  // Fit the constellation to the canvas once the layout first settles.
+  const fittedRef = useRef(false);
 
   useEffect(() => {
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
@@ -129,7 +141,10 @@ export function ConceptGraphView({
     const isActive = n.id === activeId;
     const isNeighbour = neighbours.has(n.id);
     const faded = activeId !== null && !isActive && !isNeighbour;
-    const r = radiusFor(n.degree) * (isActive ? 1.6 : 1);
+    // radiusFor() is in screen px; keep dots near that size at any zoom
+    // (growing at most 1.5× when zoomed in) instead of scaling with the canvas.
+    const px = (r0: number) => (r0 * Math.min(scale, 1.5)) / scale;
+    const r = px(radiusFor(n.degree) * (isActive ? 1.6 : 1));
     ctx.save();
     ctx.globalAlpha = faded ? 0.35 : 1;
 
@@ -158,25 +173,35 @@ export function ConceptGraphView({
 
     const showLabel = isActive || isNeighbour || n.degree >= LABEL_DEGREE || scale >= LABEL_ZOOM;
     if (showLabel && n.kind === "concept") {
-      const px = isActive ? 20 : Math.min(14, Math.max(12, 11 + scale));
-      ctx.font = `${isActive ? 500 : 400} ${px / scale}px var(--font-newsreader), Newsreader, Georgia, serif`;
+      const fontPx = isActive ? 20 : Math.min(14, Math.max(12, 11 + scale));
+      ctx.font = `${isActive ? 500 : 400} ${fontPx / scale}px ${serifFamily}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = isActive ? c.accent : faded ? c.muted : c.ink;
       // Small caps look: lowercase, letter-spaced.
       const label = n.name.toLowerCase();
-      if ("letterSpacing" in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${0.06 * (px / scale)}px`;
+      if ("letterSpacing" in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${0.06 * (fontPx / scale)}px`;
       ctx.fillText(label, n.x, n.y + r + (isActive ? 15 : 4) / scale);
+    } else if (n.kind === "source" && (isActive || isNeighbour)) {
+      // Sources stay unlabeled until they're part of the selection, so the
+      // canvas isn't covered in article titles.
+      const fontPx = 12;
+      ctx.font = `italic 400 ${fontPx / scale}px ${serifFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = c.muted;
+      const label = n.name.length > 40 ? `${n.name.slice(0, 39).trimEnd()}…` : n.name;
+      ctx.fillText(label, n.x, n.y + r + 4 / scale);
     }
     ctx.restore();
   }
 
-  function paintPointer(raw: object, color: string, ctx: CanvasRenderingContext2D) {
+  function paintPointer(raw: object, color: string, ctx: CanvasRenderingContext2D, scale: number) {
     const n = raw as DrawNode;
     if (n.x === undefined || n.y === undefined) return;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(n.x, n.y, radiusFor(n.degree) + 3, 0, 2 * Math.PI);
+    ctx.arc(n.x, n.y, (radiusFor(n.degree) * Math.min(scale, 1.5) + 4) / scale, 0, 2 * Math.PI);
     ctx.fill();
   }
 
@@ -242,6 +267,12 @@ export function ConceptGraphView({
               onSelectNode(graph.nodes.find((n) => n.id === id) ?? null);
             }}
             onBackgroundClick={() => onSelectNode(null)}
+            cooldownTicks={120}
+            onEngineStop={() => {
+              if (fittedRef.current) return;
+              fittedRef.current = true;
+              fgRef.current?.zoomToFit(400, 80);
+            }}
           />
         )
       )}
@@ -262,6 +293,12 @@ export function ConceptGraphView({
             <LegendLine label="related" className="border-t-[0.9px] border-solid border-foreground/60" />
             <LegendLine label="extends" className="border-t-2 border-dotted border-foreground/70" />
             <LegendLine label="contradicts" className="border-t-[1.1px] border-dashed border-accent" />
+            {/* Faint source→concept lines are provenance, not connections — the counts don't include them. */}
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full border border-muted-foreground" />
+              source
+            </span>
+            <LegendLine label="drawn from" className="border-t-[0.9px] border-solid border-muted-foreground/40" />
           </div>
           <FloatCard className="absolute bottom-6 right-6 flex flex-col overflow-hidden">
             <button
