@@ -65,7 +65,7 @@ Every verdict is advisory and every analysis field is editable — the reader st
 
 The frontend is organized as **Library · Radar · Graph · Wiki**, with search and a global font-size control (A−/A+) in the nav bar:
 
-- **Library** (`/`) — the workspace: your sources on the left, the reader with a compact triage strip and analysis tabs in the middle, chat on the right (resizable panels).
+- **Library** (`/`) — the workspace: your sources on the left, the reader in the middle (one centered reading column with a link back to the original page, a compact triage strip and analysis tabs), chat on the right (resizable panels).
 - **Radar** (`/radar`) — recommended reading, feed sources, and boost topics (see below).
 - **Graph** (`/graph`) — the concept graph as a constellation canvas or an A–Z list, with search, a review card for queued merges, and a detail panel for the selected concept.
 - **Wiki** (`/wiki`, `/wiki/{slug}`) — the compiled wiki as a reader: A–Z index, article, and a right rail of sources and related concepts.

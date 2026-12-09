@@ -14,6 +14,7 @@ import { ChatCircle } from "@phosphor-icons/react";
 import { useChatPanelControls } from "./WorkspaceLayout";
 import { AnalysisTabs, AnalysisTab } from "./AnalysisTabs";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { SourceLink } from "./SourceLink";
 
 // Scrolling the Reader tab to (at least) this fraction of its scrollable
 // height, and staying there this long, auto-marks the source read. Viewing
@@ -258,35 +259,38 @@ export function ReaderPane({
         tabIndex={-1}
         className="@container flex-1 overflow-y-auto px-6 py-8 outline-none @min-[560px]:px-14 @min-[560px]:py-10"
       >
-        <h1 className="max-w-[620px] font-serif text-[1.875rem] font-medium leading-[1.15] tracking-tight text-foreground @min-[560px]:text-[2.625rem]">
-          {source.title}
-        </h1>
+        {/* One centered reading column for header, tabs and body. Its width is
+            the line length (measure), in rem so it scales with the A-/A+
+            font setting; the pane's leftover width is split evenly as margin. */}
+        <div className="mx-auto max-w-[38rem]">
+          <h1 className="font-serif text-[1.875rem] font-medium leading-[1.15] tracking-tight text-foreground @min-[560px]:text-[2.625rem]">
+            {source.title}
+          </h1>
 
-        {source.analysis?.triage && (
-          <div className="max-w-[620px]">
-            <TriageStrip triage={source.analysis.triage} />
+          {source.source_url && <SourceLink url={source.source_url} />}
+
+          {source.analysis?.triage && <TriageStrip triage={source.analysis.triage} />}
+
+          {error && <p className="mt-4 text-[0.8125rem] text-destructive">{error}</p>}
+
+          <div ref={contentRef}>
+            {source.analysis ? (
+              <AnalysisTabs
+                sourceId={source.id}
+                title={source.title}
+                content={source.content}
+                analysis={source.analysis}
+                onRetry={handleAnalyze}
+                retrying={analyzing}
+                active={activeTab}
+                onTabChange={setActiveTab}
+              />
+            ) : (
+              <Button variant="primary" onClick={handleAnalyze} disabled={analyzing} className="mt-6">
+                {analyzing ? "Analyzing…" : "Analyze"}
+              </Button>
+            )}
           </div>
-        )}
-
-        {error && <p className="mt-4 text-[0.8125rem] text-destructive">{error}</p>}
-
-        <div ref={contentRef}>
-          {source.analysis ? (
-            <AnalysisTabs
-              sourceId={source.id}
-              title={source.title}
-              content={source.content}
-              analysis={source.analysis}
-              onRetry={handleAnalyze}
-              retrying={analyzing}
-              active={activeTab}
-              onTabChange={setActiveTab}
-            />
-          ) : (
-            <Button variant="primary" onClick={handleAnalyze} disabled={analyzing} className="mt-6">
-              {analyzing ? "Analyzing…" : "Analyze"}
-            </Button>
-          )}
         </div>
       </div>
 

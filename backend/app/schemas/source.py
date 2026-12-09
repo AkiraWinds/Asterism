@@ -47,6 +47,8 @@ class SourceDetailResponse(BaseModel):
     content: str
     analysis: AnalysisResult | None = None
     read_at: str | None = None
+    # The page a URL capture came from (meta.json's source_url); None for pasted text.
+    source_url: str | None = None
     # True when this response is an already-existing source returned in place
     # of creating a new one (see find_duplicate_source in create_source_endpoint),
     # not a freshly ingested source.

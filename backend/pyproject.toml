@@ -11,7 +11,7 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=1.0",
     "lxml-html-clean>=0.4.5",
     "openai>=2.48.0",
-    "trafilatura>=2.1.0",
+    "trafilatura>=2.4.0",
     "uvicorn[standard]>=0.34",
 ]
 
