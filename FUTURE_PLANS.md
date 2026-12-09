@@ -1,4 +1,4 @@
-# Backlog
+# Future plans
 
 Future bugs and optimizations noticed while using Asterism. Not for immediate work: an item here is picked up only when someone decides to work on it.
 

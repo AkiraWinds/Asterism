@@ -154,7 +154,7 @@ There is no Dashboard, Feed, or Notebook yet — those are legacy-only features 
 
 ### Track Compromises
 - **Update todo.md**: When making a pragmatic/compromise decision (e.g. "good enough for now" solutions, shortcuts, known limitations), add it to `todo.md` so we know what to revisit before launch or when scaling to more users. `todo.md` is gitignored (local-only working notes) but still maintained on disk.
-- **`BACKLOG.md` is different**: it is the tracked, user-facing backlog of future bugs and optimizations. Add to it only when the user asks; don't work on its items unasked. It isn't named `TODO.md` because that would collide with the ignored `todo.md` on case-insensitive filesystems (macOS).
+- **`FUTURE_PLANS.md` is different**: it is the tracked, user-facing list of future bugs and optimizations. Add to it only when the user asks; don't work on its items unasked. It isn't named `TODO.md` (collides with the ignored `todo.md` on case-insensitive macOS) or `ROADMAP.md` (easily confused with the local `docs/ROADMAP.md` phase narrative).
 
 ### End-of-Session Summaries
 - **Write a dated session summary**: After finishing a chunk of work (a plan, a multi-step task, a significant decision), write a summary to `docs/updates/sessions/M-D-<short-topic>.md` covering what was done, what's next, and links to any plans/specs touched. This lets a fresh session get oriented without requiring prior conversation history. `docs/updates/` is gitignored (local-only) but still maintained on disk.
