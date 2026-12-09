@@ -90,8 +90,14 @@ Refresh manually from the Radar page: the refresh runs in the background and sho
 ```bash
 cp backend/scripts/com.asterism.radar-refresh.plist.template ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
 # Edit the copy: replace __PYTHON_BIN__ (e.g. `which python3` inside your uv venv),
-# __REPO_ROOT__, __ASTERISM_DATA_ROOT__, and __HOME__ with your actual paths.
+# __REPO_ROOT__, __ASTERISM_DATA_ROOT__, __HOME__, and __PATH__ with your actual
+# values. __PATH__ must include `dirname $(which claude)` (or `codex`) on a CLI
+# provider: launchd doesn't source your shell profile, so without it every run fails.
 launchctl load ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
+
+# Verify it's registered, then check the log after the next 08:00:
+launchctl list com.asterism.radar-refresh
+tail ~/Library/Logs/asterism-radar-refresh.log
 ```
 
 Runs once daily (default 08:00, edit `StartCalendarInterval` in the plist to change it). Unlike cron, launchd fires a missed run on next wake if the machine was asleep at the scheduled time. Output/errors land in `~/Library/Logs/asterism-radar-refresh.log`. The same template pattern can be copied for `backend/scripts/wiki_compile.py`.
