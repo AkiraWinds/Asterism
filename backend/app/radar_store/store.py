@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS radar_items (
   reasoning TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new',
   added_source_id TEXT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  canonical_url TEXT NULL
 );
 """
 
@@ -79,6 +80,10 @@ def init_db(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with _connect(db_path) as conn:
         conn.executescript(SCHEMA)
+        # SQLite has no ADD COLUMN IF NOT EXISTS; radar.db files created
+        # before canonical_url existed need it added in place.
+        if "canonical_url" not in {row[1] for row in conn.execute("PRAGMA table_info(radar_items)")}:
+            conn.execute("ALTER TABLE radar_items ADD COLUMN canonical_url TEXT NULL")
         count = conn.execute("SELECT COUNT(*) FROM feed_sources").fetchone()[0]
         if count == 0:
             from datetime import datetime, timezone
@@ -188,16 +193,16 @@ def delete_boost_topic(db_path: Path, topic_id: str) -> None:
 def insert_radar_item(
     db_path: Path, *, item_id: str, source_id: str, url: str, title: str, summary: str,
     published_at: str | None, relevance_score: float, quality_score: float, reasoning: str, created_at: str,
-    status: str = "new",
+    status: str = "new", canonical_url: str | None = None,
 ) -> bool:
     """Insert a radar item. Returns False (no-op) if url already exists — UNIQUE constraint is the dedup-across-runs mechanism."""
     try:
         with _connect(db_path) as conn:
             conn.execute(
                 "INSERT INTO radar_items "
-                "(id, source_id, url, title, summary, published_at, relevance_score, quality_score, reasoning, status, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (item_id, source_id, url, title, summary, published_at, relevance_score, quality_score, reasoning, status, created_at),
+                "(id, source_id, url, title, summary, published_at, relevance_score, quality_score, reasoning, status, created_at, canonical_url) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (item_id, source_id, url, title, summary, published_at, relevance_score, quality_score, reasoning, status, created_at, canonical_url),
             )
             conn.commit()
         return True
@@ -264,7 +269,8 @@ def release_radar_item(db_path: Path, item_id: str) -> None:
 
 
 def list_all_radar_item_urls(db_path: Path) -> set[str]:
-    """Get all URLs in the radar_items table (used for dedup checking)."""
+    """Every URL Radar has already seen, as linked and as the page's canonical
+    URL (used for dedup checking)."""
     with _connect(db_path) as conn:
-        rows = conn.execute("SELECT url FROM radar_items").fetchall()
-        return {r[0] for r in rows}
+        rows = conn.execute("SELECT url, canonical_url FROM radar_items").fetchall()
+        return {url for row in rows for url in row if url}

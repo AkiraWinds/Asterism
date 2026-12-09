@@ -14,8 +14,9 @@ from typing import Callable
 
 from app.graph_store.store import graph_db_path
 from app.graph_store.store import init_db as init_graph_db
+from app.ingestion.canonical import canonical_url
 from app.ingestion.extractor import extract_content
-from app.ingestion.fetcher import fetch_url
+from app.ingestion.fetcher import fetch_page
 from app.providers.base import Provider, ProviderConfigError, ProviderMissingError
 from app.radar.fetcher import fetch_feed_items
 from app.radar.judge import judge_item
@@ -46,8 +47,9 @@ RADAR_RELEVANCE_FLOOR = 0.15
 EXCERPT_NOTE = "(Judged from the source's excerpt; the full article couldn't be read, likely a paywall.)"
 
 
-def _article_text(item: dict, data_root: Path) -> tuple[str, bool]:
-    """(text to judge, whether it is only the excerpt). Full article text
+def _article_text(item: dict, data_root: Path) -> tuple[str, bool, str]:
+    """(text to judge, whether it is only the excerpt, the article's
+    canonical URL — the item's own URL when the page couldn't be read). Full article text
     when the page can be fetched; otherwise the excerpt the source itself
     gave (an RSS summary, or a newsletter's blurb about the story). A page
     that extracts to less text than that excerpt is a paywall teaser or a
@@ -56,16 +58,18 @@ def _article_text(item: dict, data_root: Path) -> tuple[str, bool]:
     persisted as rejected."""
     excerpt = item.get("summary", "").strip()
     try:
-        text = extract_content(fetch_url(item["url"]), item["url"], data_root)
+        html, final_url = fetch_page(item["url"])
+        text = extract_content(html, item["url"], data_root)
     except (ProviderMissingError, ProviderConfigError):
         raise
     except Exception:  # noqa: BLE001 - any fetch/extract failure falls back to the excerpt when there is one
         if not excerpt:
             raise
-        return f"{item['title']}\n\n{excerpt}", True
+        return f"{item['title']}\n\n{excerpt}", True, item["url"]
+    canonical = canonical_url(html, final_url)
     if excerpt and len(text) < len(excerpt):
-        return f"{item['title']}\n\n{excerpt}", True
-    return text, False
+        return f"{item['title']}\n\n{excerpt}", True, canonical
+    return text, False, canonical
 
 
 def _now_iso() -> str:
@@ -119,6 +123,11 @@ def refresh_radar(
     # Dedup against both the existing library (already-captured sources) and
     # prior radar runs (already-surfaced-but-not-yet-added items).
     seen_urls = list_source_urls(data_root) | list_all_radar_item_urls(db_path)
+    # Canonical URLs (see _article_text) that are already taken: everything
+    # seen before this run, plus each article judged so far in it. Unlike
+    # seen_urls, this run's raw item URLs stay out of it, so an article whose
+    # canonical URL is its own link isn't mistaken for its own duplicate.
+    known_canonicals = set(seen_urls)
     boost_terms = [t["term"] for t in list_boost_topics(db_path)]
 
     summary = {}
@@ -223,7 +232,29 @@ def refresh_radar(
         source_name = item["_source_name"]
         emit("judging", index, len(shortlist), f"{source_name} — {item['title']}")
         try:
-            article_text, from_excerpt = _article_text(item, data_root)
+            article_text, from_excerpt, canonical = _article_text(item, data_root)
+            if canonical in known_canonicals:
+                # The same article under another link (a newsletter's short
+                # link, a different tracking query, ...) is already in Radar
+                # or the library: skip the LLM judgment and keep this link as
+                # 'rejected' so later runs don't fetch it again.
+                insert_radar_item(
+                    db_path,
+                    item_id=uuid.uuid4().hex[:12],
+                    source_id=item["_source_id"],
+                    url=item["url"],
+                    title=item["title"],
+                    summary=item.get("summary", ""),
+                    published_at=item.get("published_at"),
+                    relevance_score=item["_coarse_score"],
+                    quality_score=0.0,
+                    reasoning=f"Duplicate: the same article as {canonical}, already in Radar or the library.",
+                    created_at=_now_iso(),
+                    status="rejected",
+                    canonical_url=canonical,
+                )
+                continue
+            known_canonicals.add(canonical)
             judgment = judge_item(provider, article_text, source_name, boost_terms)
             if from_excerpt:
                 judgment["reasoning"] += f" {EXCERPT_NOTE}"
@@ -281,6 +312,7 @@ def refresh_radar(
                 reasoning=judgment["reasoning"],
                 created_at=_now_iso(),
                 status="rejected",
+                canonical_url=canonical,
             )
             continue
 
@@ -296,10 +328,10 @@ def refresh_radar(
             quality_score=judgment["quality_score"],
             reasoning=judgment["reasoning"],
             created_at=_now_iso(),
+            canonical_url=canonical,
         )
         if inserted:
             summary[source_name]["new"] += 1
-            seen_urls.add(item["url"])
 
     emit("judging", len(shortlist), len(shortlist))
     emit("saving", 0, 1)
