@@ -9,12 +9,21 @@ import io
 from datetime import datetime, timezone
 
 import feedparser
+from lxml import html as lxml_html
 
 from app.ingestion.fetcher import FetchError, fetch_url
 
 
 class FeedFetchError(Exception):
     pass
+
+
+def plain_text(html: str) -> str:
+    """Feed summaries are usually HTML, but Radar shows them as text and the
+    library stores markdown, where raw tags would render literally."""
+    if not html.strip():
+        return ""
+    return " ".join(lxml_html.fromstring(html).text_content().split())
 
 
 def fetch_feed_items(url: str) -> list[dict]:
@@ -53,7 +62,7 @@ def fetch_feed_items(url: str) -> list[dict]:
             {
                 "url": link,
                 "title": title,
-                "summary": entry.get("summary", ""),
+                "summary": plain_text(entry.get("summary", "")),
                 "published_at": published_at,
             }
         )
