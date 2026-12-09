@@ -518,3 +518,35 @@ def test_refresh_radar_embeds_a_link_two_sources_share_only_once(tmp_path: Path,
 
     assert [i["url"] for i in coarse_inputs] == ["https://example.com/same"]
     assert len(judged) == 1
+
+
+def test_refresh_radar_does_not_dedupe_two_articles_behind_the_same_wall(tmp_path: Path, monkeypatch):
+    judged, coarse_inputs = [], []
+    db_path = _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+    wall = '<html><head><link rel="canonical" href="https://consent.example.com/consent"></head></html>'
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: (wall, "https://consent.example.com/consent"))
+    monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "Accept")
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert sorted(judged) == ["Author", "Digest"]
+    assert len(list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")) == 2
+
+
+def test_refresh_radar_a_failed_judgment_leaves_the_other_link_free(tmp_path: Path, monkeypatch):
+    judged, coarse_inputs = [], []
+    db_path = _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+
+    def _judge_item(provider, text, source_name, terms):
+        judged.append(source_name)
+        if len(judged) == 1:
+            raise RuntimeError("model returned garbage")
+        return {"relevance_score": 0.9, "quality_score": 0.5, "reasoning": "On topic."}
+
+    monkeypatch.setattr("app.radar.pipeline.judge_item", _judge_item)
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert judged == ["Digest", "Author"]
+    [item] = list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")
+    assert item["url"] == "https://medium.com/p/2fed?source=profile"

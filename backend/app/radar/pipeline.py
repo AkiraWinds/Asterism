@@ -66,10 +66,11 @@ def _article_text(item: dict, data_root: Path) -> tuple[str, bool, str]:
         if not excerpt:
             raise
         return f"{item['title']}\n\n{excerpt}", True, item["url"]
-    canonical = canonical_url(html, final_url)
     if excerpt and len(text) < len(excerpt):
-        return f"{item['title']}\n\n{excerpt}", True, canonical
-    return text, False, canonical
+        # The page we landed on is a paywall/consent wall, not the article:
+        # its canonical URL names the wall, which many articles share.
+        return f"{item['title']}\n\n{excerpt}", True, item["url"]
+    return text, False, canonical_url(html, final_url)
 
 
 def _now_iso() -> str:
@@ -254,7 +255,6 @@ def refresh_radar(
                     canonical_url=canonical,
                 )
                 continue
-            known_canonicals.add(canonical)
             judgment = judge_item(provider, article_text, source_name, boost_terms)
             if from_excerpt:
                 judgment["reasoning"] += f" {EXCERPT_NOTE}"
@@ -294,6 +294,9 @@ def refresh_radar(
             )
             continue
 
+        # Claimed only now that the article has a judgment stored under it
+        # (below): a failed judgment must leave its other links free to try.
+        known_canonicals.add(canonical)
         if judgment["relevance_score"] < RADAR_RELEVANCE_FLOOR:
             # Persist as 'rejected' rather than dropping it — list_new_radar_items
             # only returns status='new', so GET /radar is unaffected, but this

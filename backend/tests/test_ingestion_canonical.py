@@ -22,3 +22,14 @@ def test_canonical_url_falls_back_to_served_url():
     assert canonical_url("<html><head><title>x</title></head></html>", SERVED) == SERVED
     assert canonical_url('<html><head><link rel="canonical" href="javascript:x"></head></html>', SERVED) == SERVED
     assert canonical_url("", SERVED) == SERVED
+
+
+def test_canonical_url_ignores_a_canonical_pointing_at_the_site_root():
+    html = '<html><head><link rel="canonical" href="/"></head></html>'
+    assert canonical_url(html, "https://example.com/bad1") == "https://example.com/bad1"
+    assert canonical_url(html, "https://example.com/") == "https://example.com/"
+
+
+def test_canonical_url_only_reads_the_head():
+    html = '<html><head><title>x</title></head><body><link rel="canonical" href="https://other.example.com/"></body></html>'
+    assert canonical_url(html, SERVED) == SERVED
