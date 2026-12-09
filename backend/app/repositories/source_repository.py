@@ -23,7 +23,7 @@ class SourceRecord:
     read_at: str | None = None
 
 
-def create_source(data_root: Path, title: str, content: str) -> SourceRecord:
+def create_source(data_root: Path, title: str, content: str, source_url: str | None = None) -> SourceRecord:
     source_id = uuid.uuid4().hex[:12]
     created_at = datetime.now(timezone.utc).isoformat()
     source_dir = data_root / "library" / source_id
@@ -35,6 +35,11 @@ def create_source(data_root: Path, title: str, content: str) -> SourceRecord:
         "type": "text",
         "original_title": title,
     }
+    if source_url:
+        # A text source saved in place of a page that couldn't be fetched
+        # (see the Radar add fallback): keeping the URL lets the library link
+        # back to it and keeps Radar from recommending it again.
+        meta["source_url"] = source_url
     (source_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     (source_dir / "content.md").write_text(f'---\ntitle: {json.dumps(title)}\n---\n\n{content}\n')
 

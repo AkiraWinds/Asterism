@@ -171,7 +171,7 @@ def test_add_item_returns_502_on_fetch_error(tmp_path: Path, monkeypatch):
     db_path = radar_db_path(tmp_path)
     init_db(db_path)
     insert_radar_item(
-        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A", summary="s",
+        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A", summary="",
         published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
         created_at=datetime.now(timezone.utc).isoformat(),
     )
@@ -220,7 +220,7 @@ def test_add_item_rolls_back_to_new_on_fetch_failure(tmp_path: Path, monkeypatch
     db_path = radar_db_path(tmp_path)
     init_db(db_path)
     insert_radar_item(
-        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A", summary="s",
+        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A", summary="",
         published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
         created_at=datetime.now(timezone.utc).isoformat(),
     )
@@ -295,3 +295,37 @@ def test_release_radar_item_does_not_resurrect_concurrent_dismiss(tmp_path: Path
 
     # Must still be 'dismissed', not resurrected to 'new'.
     assert get_radar_item(db_path, "i1")["status"] == "dismissed"
+
+
+def test_add_item_falls_back_to_excerpt_when_site_blocks_fetch(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _write_config(tmp_path)
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    insert_radar_item(
+        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A",
+        summary="via Some Newsletter: why agents may not need an LLM for control flow",
+        published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+    from app.ingestion.fetcher import FetchBlockedError
+
+    def _blocked(url):
+        raise FetchBlockedError("This site blocks automated requests.")
+
+    monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)
+
+    response = client.post("/radar/items/i1/add")
+
+    assert response.status_code == 200
+    source = client.get(f"/sources/{response.json()['id']}").json()
+    assert source["title"] == "A"
+    assert "why agents may not need an LLM" in source["content"]
+    assert "full article couldn't be fetched" in source["content"]
+
+    from app.radar_store.store import get_radar_item
+    from app.repositories.source_repository import list_source_urls
+
+    assert get_radar_item(db_path, "i1")["status"] == "added"
+    assert "https://example.com/a" in list_source_urls(tmp_path)

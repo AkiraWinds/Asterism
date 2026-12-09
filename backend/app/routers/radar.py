@@ -5,6 +5,7 @@ docs/superpowers/specs/2026-08-02-radar-content-discovery-design.md.
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
@@ -36,7 +37,7 @@ from app.radar_store.store import (
     update_radar_item_status,
 )
 from app.repositories.config_repository import ConfigError, load_config, load_embeddings_api_key, load_embeddings_model
-from app.repositories.source_repository import create_source_from_url
+from app.repositories.source_repository import SourceRecord, create_source, create_source_from_url
 from app.schemas.radar import (
     BoostTopic,
     BoostTopicCreateRequest,
@@ -188,6 +189,28 @@ def get_radar_items_endpoint() -> RadarItemList:
     return RadarItemList(items=[RadarItem(**i) for i in list_new_radar_items(db_path, cutoff)])
 
 
+EXCERPT_ONLY_NOTE = "Saved from the feed's excerpt: the full article couldn't be fetched"
+
+
+def _add_to_library(data_root: Path, item: dict) -> SourceRecord:
+    """Save a Radar item as a library source: the full page when it can be
+    fetched, otherwise the excerpt the feed or newsletter gave for it. Sites
+    that block bots, paywalls and timeouts would otherwise make a
+    recommendation impossible to keep, even though its excerpt was good
+    enough to judge it by (see _article_text in app/radar/pipeline.py)."""
+    try:
+        html = fetch_url(item["url"])
+    except FetchError as exc:
+        excerpt = item["summary"].strip()
+        if not excerpt:
+            raise
+        content = f"{excerpt}\n\n_{EXCERPT_ONLY_NOTE} ({exc.message.rstrip('.')}). Original: {item['url']}_"
+        return create_source(data_root, item["title"], content, source_url=item["url"])
+    title = extract_title(html, item["url"]) or item["title"]
+    content = extract_content(html, item["url"], data_root)
+    return create_source_from_url(data_root, item["url"], title, html, content)
+
+
 @router.post("/items/{item_id}/add")
 def post_add_item_endpoint(item_id: str):
     db_path = _ensure_db()
@@ -201,12 +224,8 @@ def post_add_item_endpoint(item_id: str):
             detail="Radar item is already being added, has been added, or is no longer available",
         )
 
-    data_root = get_data_root()
     try:
-        html = fetch_url(item["url"])
-        title = extract_title(html, item["url"]) or item["title"]
-        content = extract_content(html, item["url"], data_root)
-        record = create_source_from_url(data_root, item["url"], title, html, content)
+        record = _add_to_library(get_data_root(), item)
     except (FetchError, ConfigError, ProviderError, OSError) as exc:
         # Claim succeeded but the add itself failed — roll back to 'new' so
         # the item is still visible in GET /radar and safely retryable,
