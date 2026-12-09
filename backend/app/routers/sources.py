@@ -8,16 +8,15 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
-from langgraph.checkpoint.sqlite import SqliteSaver
 
 from app.analysis.nodes import run_triage
+from app.analysis.runner import analyze_in_background, analyze_source, load_llm_and_embeddings
 from app.analysis.state import AnalysisState
 from app.chat.prompts import build_chat_prompt
-from app.concept_graph.pipeline import process_highlight, process_source_concepts, promote_concept
+from app.concept_graph.pipeline import process_highlight, promote_concept
 from app.core.config import get_data_root
-from app.graph import build_system_graph, checkpoint_db_path
 from app.graph_store.store import (
     delete_concept_highlights_for_highlight,
     delete_concept_highlights_for_source,
@@ -43,10 +42,7 @@ from app.providers.base import (
 from app.providers.factory import build_provider
 from app.repositories.config_repository import (
     ConfigError,
-    load_brave_api_key,
     load_config,
-    load_embeddings_api_key,
-    load_embeddings_model,
 )
 from app.repositories.source_repository import (
     append_conversation_turn,
@@ -71,7 +67,6 @@ from app.repositories.source_repository import (
     read_source_url,
     update_highlight_note,
     upsert_feedback,
-    write_analysis,
 )
 from app.schemas.agent import AgentErrorResponse
 from app.schemas.analysis import AnalysisResult, Concept
@@ -146,12 +141,15 @@ def _content_dedup_key(content: str) -> str:
 
 
 @router.post("", response_model=SourceDetailResponse)
-def create_source_endpoint(payload: SourceCreateRequest):
+def create_source_endpoint(payload: SourceCreateRequest, background_tasks: BackgroundTasks):
     data_root = get_data_root()
 
     if payload.url:
         with _lock_for_dedup_key(data_root, payload.url):
-            return _create_source_from_url(data_root, payload)
+            response = _create_source_from_url(data_root, payload)
+        if isinstance(response, SourceDetailResponse) and not response.duplicate:
+            background_tasks.add_task(analyze_in_background, data_root, response.id)
+        return response
 
     if not payload.title or payload.content is None:
         raise HTTPException(
@@ -167,6 +165,7 @@ def create_source_endpoint(payload: SourceCreateRequest):
             )
 
         record = create_source(data_root, title=payload.title, content=payload.content)
+        background_tasks.add_task(analyze_in_background, data_root, record.id)
         return SourceDetailResponse(
             id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=None,
             read_at=None,
@@ -382,76 +381,17 @@ def analyze_source_endpoint(source_id: str):
     if record is None:
         raise HTTPException(status_code=404, detail="Source not found")
 
-    # Config errors (e.g. missing/invalid config.json) are a client-fixable
-    # setup problem distinct from in-graph analysis failures below, so they're
-    # caught separately and reported as 400s before any graph work starts.
+    # Setup problems (missing/invalid config.json, CLI not on PATH, bad API
+    # key) are client-fixable and no retry can help, so they're 400s; every
+    # in-graph failure is reported per field inside the 200 result instead.
     try:
-        config = load_config(data_root)
+        return analyze_source(data_root, record)
     except ConfigError as exc:
         return _error_response(400, "config", str(exc))
-
-    # Seed the graph with any previously-saved partial result so a retry only
-    # recomputes fields that are still missing/errored (see app/graph.py's
-    # _analyze_node, which copies these into the analysis subgraph's input).
-    existing = read_analysis(data_root, source_id)
-    db_path = checkpoint_db_path(data_root)
-
-    # The checkpointer is a context manager scoped to just this request: it
-    # opens a sqlite connection for the duration of the graph run and closes
-    # it before the response is returned, rather than holding a
-    # connection open for the process lifetime.
-    with SqliteSaver.from_conn_string(str(db_path)) as checkpointer:
-        graph = build_system_graph(checkpointer)
-        state = {
-            "source_id": source_id,
-            "title": record.title,
-            "content": record.content,
-            "data_root": data_root,
-            "config": config,
-            "result": existing,
-        }
-        # thread_id=source_id ties this run's checkpoints to the source, so a
-        # later retry for the same source resumes from its own saved state.
-        # ProviderMissingError/ProviderConfigError are pre-graph "hard stop"
-        # failures per spec: they're config-level problems (CLI not on PATH,
-        # bad API key) that no retry inside the graph can fix, so they're
-        # caught here and mapped to a 400 instead of letting the graph write
-        # an all-null "Ready" analysis.json (see app/analysis/nodes.py's
-        # _complete_with_retry, which re-raises these without retrying).
-        try:
-            output = graph.invoke(state, config={"configurable": {"thread_id": source_id}})
-        except ProviderMissingError as exc:
-            return _error_response(400, "missing", str(exc))
-        except ProviderConfigError as exc:
-            return _error_response(400, "config", str(exc))
-
-    result = output["result"]
-
-    # Auto-populate the concept graph from this analyze's digest concepts, same
-    # ConfigError-caught-separately pattern as the highlights endpoints below:
-    # a missing/invalid embeddings key surfaces via concept_graph_error rather
-    # than blocking the (already-computed) digest/critique/claims results.
-    if result.digest and result.digest.concepts:
-        # Broad except is intentional here: _dedupe_and_insert only catches
-        # (ValueError, ProviderError) internally, so anything else (e.g. a
-        # locked graph.db raising sqlite3.OperationalError, or an unexpected
-        # embed_text failure) must still be caught here rather than
-        # propagate as an unhandled 500 — otherwise write_analysis below
-        # never runs, and the already-computed digest/critique/claims work
-        # gets stranded looking like "still Processing" (status is inferred
-        # from file existence, not stored).
-        try:
-            llm_provider, embeddings_api_key, brave_api_key, embeddings_model = _load_llm_and_embeddings(data_root)
-            _, _, _, concept_graph_error = process_source_concepts(
-                data_root, source_id, result.digest.concepts, llm_provider, embeddings_api_key,
-                brave_api_key=brave_api_key, embeddings_model=embeddings_model,
-            )
-            result.concept_graph_error = concept_graph_error
-        except Exception as exc:
-            result.concept_graph_error = str(exc)
-
-    write_analysis(data_root, source_id, result)
-    return result
+    except ProviderMissingError as exc:
+        return _error_response(400, "missing", str(exc))
+    except ProviderConfigError as exc:
+        return _error_response(400, "config", str(exc))
 
 
 def _resolve_conversation_id(data_root, source_id: str, conversation_id: str | None) -> str:
@@ -614,16 +554,6 @@ def get_highlights_endpoint(source_id: str) -> HighlightHistory:
     return read_highlights(data_root, source_id)
 
 
-def _load_llm_and_embeddings(data_root):
-    """Returns (provider, embeddings_api_key, brave_api_key, embeddings_model)
-    or raises ConfigError."""
-    config = load_config(data_root)
-    embeddings_api_key = load_embeddings_api_key(data_root)
-    brave_api_key = load_brave_api_key(data_root)
-    embeddings_model = load_embeddings_model(data_root)
-    return build_provider(config, data_root), embeddings_api_key, brave_api_key, embeddings_model
-
-
 @router.post("/{source_id}/highlights", response_model=HighlightProcessResult)
 def post_highlight_endpoint(source_id: str, payload: HighlightCreateRequest):
     data_root = get_data_root()
@@ -653,7 +583,7 @@ def post_highlight_endpoint(source_id: str, payload: HighlightCreateRequest):
     append_highlight(data_root, source_id, highlight)
 
     try:
-        llm_provider, embeddings_api_key, brave_api_key, embeddings_model = _load_llm_and_embeddings(data_root)
+        llm_provider, embeddings_api_key, brave_api_key, embeddings_model = load_llm_and_embeddings(data_root)
     except ConfigError as exc:
         return HighlightProcessResult(highlight=highlight, extraction_error=str(exc))
 
@@ -685,7 +615,7 @@ def patch_highlight_endpoint(source_id: str, highlight_id: str, payload: Highlig
     delete_concept_highlights_for_highlight(db_path, highlight_id)
 
     try:
-        llm_provider, embeddings_api_key, brave_api_key, embeddings_model = _load_llm_and_embeddings(data_root)
+        llm_provider, embeddings_api_key, brave_api_key, embeddings_model = load_llm_and_embeddings(data_root)
     except ConfigError as exc:
         return HighlightProcessResult(highlight=updated, extraction_error=str(exc))
 
@@ -759,7 +689,7 @@ def promote_feedback_endpoint(source_id: str, feedback_id: str):
     # fails" precedent. Promoting is a one-way user action; a downstream
     # provider hiccup shouldn't leave the button re-offering "promote" forever.
     try:
-        llm_provider, embeddings_api_key, brave_api_key, embeddings_model = _load_llm_and_embeddings(data_root)
+        llm_provider, embeddings_api_key, brave_api_key, embeddings_model = load_llm_and_embeddings(data_root)
     except ConfigError as exc:
         mark_feedback_promoted(data_root, source_id, feedback_id)
         return HighlightProcessResult(highlight=highlight, extraction_error=str(exc))
