@@ -7,6 +7,7 @@ waits for it and reuses its result instead of paying for a duplicate run.
 
 import logging
 import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -51,7 +52,11 @@ def analyze_source(data_root: Path, record: SourceRecord) -> AnalysisResult:
     """Analyze `record` and persist the result. Raises ConfigError,
     ProviderMissingError or ProviderConfigError for setup problems no retry
     can fix (the caller maps them); everything else lands in the result's
-    per-field *_error values."""
+    per-field *_error values.
+
+    A caller that finds a run already in flight gets that run's result, even
+    if it meant to retry errored fields: retrying again is one more click,
+    while a second concurrent run would pay twice for the same fields."""
     lock = _lock_for(data_root, record.id)
     if not lock.acquire(blocking=False):
         # Another run for this source is in flight (typically the
@@ -116,12 +121,27 @@ def _run(data_root: Path, record: SourceRecord) -> AnalysisResult:
     return result
 
 
-def analyze_in_background(data_root: Path, source_id: str) -> None:
-    """Analyze-on-ingest: run as a FastAPI background task right after a
-    source is added, so its analysis is ready (or under way) by the time the
-    user opens it. Never raises: on any failure it only logs and leaves no
-    analysis.json, so opening the source retries through the normal
-    POST /analyze path, which shows the error to the user."""
+# Background analyses run one at a time. Adding a batch of Radar items would
+# otherwise start every analysis at once: N x 4 provider calls (CLI
+# subprocesses or an API burst that hits rate limits and gets persisted as
+# *_error fields), and concurrent runs racing in the concept graph's
+# check-then-insert dedup (_dedupe_and_insert), duplicating shared concepts.
+_background = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analyze-on-ingest")
+
+
+def analyze_in_background(data_root: Path, source_id: str) -> Future:
+    """Analyze-on-ingest: queue the analysis of a just-added source, so it is
+    ready (or under way) by the time the user opens it."""
+    return _background.submit(_analyze_queued, data_root, source_id)
+
+
+def _analyze_queued(data_root: Path, source_id: str) -> None:
+    """Never raises: on any failure it only logs and leaves no analysis.json,
+    so opening the source retries through the normal POST /analyze path,
+    which shows the error to the user."""
+    # Checked when the job's turn comes, not when it was queued: the user
+    # may have opened the source (and analyzed it via POST /analyze) while
+    # it waited.
     record = get_source(data_root, source_id)
     if record is None or read_analysis(data_root, source_id) is not None:
         return

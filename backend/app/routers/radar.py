@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 
 from app.analysis.runner import analyze_in_background
@@ -216,7 +216,7 @@ def _add_to_library(data_root: Path, item: dict) -> SourceRecord:
 
 
 @router.post("/items/{item_id}/add")
-def post_add_item_endpoint(item_id: str, background_tasks: BackgroundTasks):
+def post_add_item_endpoint(item_id: str):
     db_path = _ensure_db()
     item = get_radar_item(db_path, item_id)
     if item is None:
@@ -250,11 +250,11 @@ def post_add_item_endpoint(item_id: str, background_tasks: BackgroundTasks):
         raise
 
     update_radar_item_status(db_path, item_id, status="added", added_source_id=record.id)
-    # Analyze on ingest, after the response is sent, so the article is ready
+    # Analyze on ingest (queued, one at a time), so the article is ready
     # to read (with analysis done or under way) when the user opens it.
     # Excerpt-only saves are analyzed too: same as opening one always did,
     # and a short excerpt costs few tokens.
-    background_tasks.add_task(analyze_in_background, data_root, record.id)
+    analyze_in_background(data_root, record.id)
     return {"id": record.id, "title": record.title}
 
 

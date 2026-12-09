@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.analysis.nodes import run_triage
@@ -141,14 +141,14 @@ def _content_dedup_key(content: str) -> str:
 
 
 @router.post("", response_model=SourceDetailResponse)
-def create_source_endpoint(payload: SourceCreateRequest, background_tasks: BackgroundTasks):
+def create_source_endpoint(payload: SourceCreateRequest):
     data_root = get_data_root()
 
     if payload.url:
         with _lock_for_dedup_key(data_root, payload.url):
             response = _create_source_from_url(data_root, payload)
         if isinstance(response, SourceDetailResponse) and not response.duplicate:
-            background_tasks.add_task(analyze_in_background, data_root, response.id)
+            analyze_in_background(data_root, response.id)
         return response
 
     if not payload.title or payload.content is None:
@@ -165,7 +165,7 @@ def create_source_endpoint(payload: SourceCreateRequest, background_tasks: Backg
             )
 
         record = create_source(data_root, title=payload.title, content=payload.content)
-        background_tasks.add_task(analyze_in_background, data_root, record.id)
+        analyze_in_background(data_root, record.id)
         return SourceDetailResponse(
             id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=None,
             read_at=None,
