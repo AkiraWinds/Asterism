@@ -18,6 +18,7 @@ export function SourceLink({ url }: { url: string }) {
     >
       {label}
       <ArrowUpRight size={12} aria-hidden />
+      <span className="sr-only"> (opens in new tab)</span>
     </a>
   );
 }

@@ -7,6 +7,7 @@ import { TabsUnderline } from "@/components/ui";
 import { DigestView } from "./DigestView";
 import { CritiqueView } from "./CritiqueView";
 import { ClaimsView } from "./ClaimsView";
+import { withoutRepeatedTitle } from "@/lib/withoutRepeatedTitle";
 
 export type AnalysisTab = "reader" | "digest" | "critique" | "claims";
 
@@ -16,17 +17,6 @@ const TABS: { value: AnalysisTab; label: string }[] = [
   { value: "critique", label: "Critique" },
   { value: "claims", label: "Claims" },
 ];
-
-// The reader pane already shows the title as the page heading. Extracted
-// pages usually repeat it as their first heading, often after a line or two of
-// page chrome (an event or section label). When the first heading is the title,
-// drop it and everything above it; otherwise leave the content alone.
-function withoutRepeatedTitle(content: string, title: string): string {
-  const first = content.match(/^#{1,6}[ \t]+(.+?)[ \t#]*$/m);
-  const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
-  if (!first || normalize(first[1]) !== normalize(title)) return content;
-  return content.slice(first.index! + first[0].length);
-}
 
 export function AnalysisTabs({
   sourceId,
