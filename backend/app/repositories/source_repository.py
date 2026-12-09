@@ -23,53 +23,25 @@ class SourceRecord:
     read_at: str | None = None
 
 
-def create_source(data_root: Path, title: str, content: str, source_url: str | None = None) -> SourceRecord:
+def _write_source(data_root: Path, meta: dict, content: str, html: str | None = None) -> SourceRecord:
+    """Create a library source directory from its meta, content and optional
+    original HTML. The writes are a mini-transaction: a partial write (e.g.
+    disk full mid-sequence) must not leave a directory that only has
+    meta.json, which the file-existence status model reads as "Processing"
+    forever with no way to surface the failure."""
     source_id = uuid.uuid4().hex[:12]
     created_at = datetime.now(timezone.utc).isoformat()
+    title = meta["original_title"]
     source_dir = data_root / "library" / source_id
     source_dir.mkdir(parents=True, exist_ok=True)
-
-    meta = {
-        "id": source_id,
-        "created_at": created_at,
-        "type": "text",
-        "original_title": title,
-    }
-    if source_url:
-        # A text source saved in place of a page that couldn't be fetched
-        # (see the Radar add fallback): keeping the URL lets the library link
-        # back to it and keeps Radar from recommending it again.
-        meta["source_url"] = source_url
-    (source_dir / "meta.json").write_text(json.dumps(meta, indent=2))
-    (source_dir / "content.md").write_text(f'---\ntitle: {json.dumps(title)}\n---\n\n{content}\n')
-
-    return SourceRecord(id=source_id, title=title, created_at=created_at, content=content)
-
-
-def create_source_from_url(
-    data_root: Path, url: str, title: str, html: str, content: str
-) -> SourceRecord:
-    source_id = uuid.uuid4().hex[:12]
-    created_at = datetime.now(timezone.utc).isoformat()
-    source_dir = data_root / "library" / source_id
-    source_dir.mkdir(parents=True, exist_ok=True)
-
-    meta = {
-        "id": source_id,
-        "created_at": created_at,
-        "type": "html",
-        "original_title": title,
-        "source_url": url,
-        "original_file": "original.html",
-    }
     try:
-        (source_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-        (source_dir / "original.html").write_text(html, encoding="utf-8")
+        (source_dir / "meta.json").write_text(
+            json.dumps({"id": source_id, "created_at": created_at, **meta}, indent=2), encoding="utf-8"
+        )
+        if html is not None:
+            (source_dir / "original.html").write_text(html, encoding="utf-8")
         (source_dir / "content.md").write_text(f'---\ntitle: {json.dumps(title)}\n---\n\n{content}\n', encoding="utf-8")
     except OSError as exc:
-        # A partial write (e.g. disk full mid-sequence) must not leave a directory
-        # that only has meta.json — per the file-existence status model that reads
-        # as "Processing" forever with no way to surface the failure.
         try:
             (source_dir / "error.txt").write_text(f"Failed to write source files: {exc}")
         except OSError:
@@ -77,6 +49,24 @@ def create_source_from_url(
         raise
 
     return SourceRecord(id=source_id, title=title, created_at=created_at, content=content)
+
+
+def create_source(data_root: Path, title: str, content: str, source_url: str | None = None) -> SourceRecord:
+    """A text source. source_url is set only for an excerpt saved in place of
+    a page that couldn't be fetched (the Radar add fallback): it lets the
+    library link back and keeps Radar from recommending the page again, but
+    find_duplicate_source ignores it so the full page can still be captured."""
+    meta = {"type": "text", "original_title": title}
+    if source_url:
+        meta["source_url"] = source_url
+    return _write_source(data_root, meta, content)
+
+
+def create_source_from_url(
+    data_root: Path, url: str, title: str, html: str, content: str
+) -> SourceRecord:
+    meta = {"type": "html", "original_title": title, "source_url": url, "original_file": "original.html"}
+    return _write_source(data_root, meta, content, html)
 
 
 def list_sources(data_root: Path) -> list[SourceRecord]:
@@ -381,7 +371,9 @@ def find_duplicate_source(data_root: Path, *, url: str | None = None, content: s
             continue
         meta = json.loads(meta_path.read_text())
         if url is not None:
-            if meta.get("source_url") == url:
+            # An excerpt-only text source (see create_source) must not stand
+            # in for the full page, or it could never be captured later.
+            if meta.get("source_url") == url and meta.get("type") != "text":
                 return get_source(data_root, meta["id"])
         elif content is not None:
             record = get_source(data_root, meta["id"])
@@ -391,8 +383,9 @@ def find_duplicate_source(data_root: Path, *, url: str | None = None, content: s
 
 
 def read_source_url(data_root: Path, source_id: str) -> str | None:
-    """Read meta.json's source_url field, present only for URL-ingested sources
-    (see create_source_from_url) — None for pasted-text/write-text sources."""
+    """Read meta.json's source_url field, present for URL-ingested sources
+    (see create_source_from_url) and for excerpts saved in place of a page
+    that couldn't be fetched (see create_source) — None for pasted/written text."""
     meta_path = data_root / "library" / source_id / "meta.json"
     if not meta_path.exists():
         return None

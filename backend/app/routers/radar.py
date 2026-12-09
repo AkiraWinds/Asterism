@@ -12,10 +12,11 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_data_root
 from app.ingestion.extractor import extract_content
-from app.ingestion.fetcher import FetchError, fetch_url
+from app.ingestion.fetcher import FetchError, FetchRefusedError, fetch_url
 from app.ingestion.title import extract_title
 from app.providers.base import ProviderError
 from app.providers.factory import build_provider
+from app.radar.fetcher import plain_text
 from app.radar.pipeline import refresh_radar
 from app.radar.refresh_job import RadarRefreshJob
 from app.radar_store.store import (
@@ -194,14 +195,16 @@ EXCERPT_ONLY_NOTE = "Saved from the feed's excerpt: the full article couldn't be
 
 def _add_to_library(data_root: Path, item: dict) -> SourceRecord:
     """Save a Radar item as a library source: the full page when it can be
-    fetched, otherwise the excerpt the feed or newsletter gave for it. Sites
-    that block bots, paywalls and timeouts would otherwise make a
-    recommendation impossible to keep, even though its excerpt was good
-    enough to judge it by (see _article_text in app/radar/pipeline.py)."""
+    fetched, otherwise, when the site refuses outright (bot wall, login wall,
+    other 4xx), the excerpt the feed or newsletter gave for it, which was
+    good enough to judge it by (see _article_text in app/radar/pipeline.py).
+    Transient failures (5xx, timeouts, network errors) still raise so the
+    item stays retryable instead of being kept as a teaser for good."""
     try:
         html = fetch_url(item["url"])
-    except FetchError as exc:
-        excerpt = item["summary"].strip()
+    except FetchRefusedError as exc:
+        # Older rows may still hold a feed's HTML summary.
+        excerpt = plain_text(item["summary"])
         if not excerpt:
             raise
         content = f"{excerpt}\n\n_{EXCERPT_ONLY_NOTE} ({exc.message.rstrip('.')}). Original: {item['url']}_"

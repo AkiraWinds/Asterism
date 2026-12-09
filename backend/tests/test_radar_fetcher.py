@@ -95,3 +95,13 @@ def test_fetch_feed_items_wraps_body_in_bytesio_before_parsing(monkeypatch):
     # to fetch itself) — it must be called with a file-like object instead.
     assert captured["is_str"] is False
     assert hasattr(captured["data"], "read")
+
+
+def test_fetch_feed_items_turns_html_summaries_into_text(monkeypatch):
+    rss = _SAMPLE_RSS.replace(
+        "<description>A summary of post one.</description>",
+        "<description>&lt;p&gt;A &lt;b&gt;bold&lt;/b&gt; summary.&lt;/p&gt;</description>",
+    )
+    monkeypatch.setattr("app.radar.fetcher.fetch_url", lambda url: rss)
+
+    assert fetch_feed_items("https://example.com/rss.xml")[0]["summary"] == "A bold summary."
