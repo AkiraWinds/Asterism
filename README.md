@@ -83,7 +83,7 @@ Per-source streaming chat (SSE), with multiple named conversations per source an
 
 ### Radar — proactive content discovery
 
-A daily-refreshable feed of RSS-sourced recommendations, ranked by relevance (concept-graph embedding similarity + LLM judgment against your saved boost topics) and quality (judged from full article text, not a hardcoded per-source trust score) — kept as two separate scores, never averaged. One click adds an item straight into your library (if the site blocks the fetch, times out or is paywalled, the feed's excerpt is saved instead, marked as excerpt-only with a link to the original); dismiss drops it. Feed sources and boost topics are fully user-editable (add/delete), seeded with a couple of defaults on first run.
+A daily-refreshable feed of RSS-sourced recommendations, ranked by relevance (concept-graph embedding similarity + LLM judgment against your saved boost topics) and quality (judged from full article text, not a hardcoded per-source trust score) — kept as two separate scores, never averaged. One click adds an item straight into your library (if the page can't be fetched, e.g. the site blocks automated requests or times out, the feed's excerpt is saved instead, marked as excerpt-only with a link to the original); dismiss drops it. Feed sources and boost topics are fully user-editable (add/delete), seeded with a couple of defaults on first run.
 
 Refresh manually from the Radar page: the refresh runs in the background and shows live progress — the current phase (fetching, filtering, judging, saving) and a time estimate based on your recent runs — so you can leave the page and come back. Or schedule it via launchd (macOS):
 
