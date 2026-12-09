@@ -295,3 +295,116 @@ def test_release_radar_item_does_not_resurrect_concurrent_dismiss(tmp_path: Path
 
     # Must still be 'dismissed', not resurrected to 'new'.
     assert get_radar_item(db_path, "i1")["status"] == "dismissed"
+
+
+def test_add_item_falls_back_to_excerpt_when_site_blocks_fetch(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _write_config(tmp_path)
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    insert_radar_item(
+        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A",
+        summary="via Some Newsletter: why agents may not need an LLM for control flow",
+        published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+    from app.ingestion.fetcher import FetchBlockedError
+
+    def _blocked(url):
+        raise FetchBlockedError("This site blocks automated requests.")
+
+    monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)
+
+    response = client.post("/radar/items/i1/add")
+
+    assert response.status_code == 200
+    source = client.get(f"/sources/{response.json()['id']}").json()
+    assert source["title"] == "A"
+    assert "why agents may not need an LLM" in source["content"]
+    assert "full article couldn't be fetched" in source["content"]
+
+    from app.radar_store.store import get_radar_item
+    from app.repositories.source_repository import list_source_urls
+
+    assert get_radar_item(db_path, "i1")["status"] == "added"
+    assert "https://example.com/a" in list_source_urls(tmp_path)
+
+
+def _insert_item(db_path, summary):
+    insert_radar_item(
+        db_path, item_id="i1", source_id="seed_0", url="https://example.com/a", title="A", summary=summary,
+        published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+def test_add_item_keeps_transient_fetch_failure_retryable_even_with_excerpt(tmp_path: Path, monkeypatch):
+    # A timeout or 5xx may succeed in a minute, so it must not be saved as a
+    # teaser for good: 502 and back to 'new', as before the excerpt fallback.
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _write_config(tmp_path)
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert_item(db_path, "a perfectly good blurb")
+
+    from app.ingestion.fetcher import FetchTimeoutError
+
+    def _timeout(url):
+        raise FetchTimeoutError("timed out")
+
+    monkeypatch.setattr("app.routers.radar.fetch_url", _timeout)
+
+    assert client.post("/radar/items/i1/add").status_code == 502
+
+    from app.radar_store.store import get_radar_item
+
+    assert get_radar_item(db_path, "i1")["status"] == "new"
+    assert not (tmp_path / "library").exists() or not any((tmp_path / "library").iterdir())
+
+
+def test_add_item_excerpt_fallback_saves_html_summary_as_text(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _write_config(tmp_path)
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert_item(db_path, "<p>Some <b>HTML</b> summary</p>")
+
+    from app.ingestion.fetcher import FetchBlockedError
+
+    def _blocked(url):
+        raise FetchBlockedError("This site blocks automated requests.")
+
+    monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)
+
+    source_id = client.post("/radar/items/i1/add").json()["id"]
+
+    content = client.get(f"/sources/{source_id}").json()["content"]
+    assert content.startswith("Some HTML summary")
+    assert "<" not in content
+
+
+def test_excerpt_only_source_does_not_block_capturing_the_full_page(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _write_config(tmp_path)
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert_item(db_path, "a blurb")
+
+    from app.ingestion.fetcher import FetchBlockedError
+
+    def _blocked(url):
+        raise FetchBlockedError("This site blocks automated requests.")
+
+    monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)
+    excerpt_id = client.post("/radar/items/i1/add").json()["id"]
+
+    monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "full body")
+    response = client.post(
+        "/sources", json={"url": "https://example.com/a", "html": "<html><title>A</title>full body</html>"}
+    )
+
+    body = response.json()
+    assert body["id"] != excerpt_id
+    assert not body.get("duplicate")
+    assert body["content"] == "full body"
