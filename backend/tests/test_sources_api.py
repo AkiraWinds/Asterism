@@ -594,3 +594,14 @@ def test_get_source_preview_404s_for_missing_source(tmp_path, monkeypatch):
     response = client.get("/sources/does-not-exist/preview")
 
     assert response.status_code == 404
+
+
+def test_create_source_from_url_stores_tidied_content(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr("app.routers.sources.fetch_url", lambda url: "<html><title>T</title></html>")
+    monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Loading slides…\n\nBody")
+    monkeypatch.setattr("app.routers.sources.tidy_content", lambda content, title, data_root: "Body")
+
+    created = client.post("/sources", json={"url": "https://example.com/tidy"}).json()
+
+    assert client.get(f"/sources/{created['id']}").json()["content"].strip() == "Body"

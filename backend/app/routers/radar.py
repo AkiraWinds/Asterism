@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app.analysis.runner import analyze_in_background
 from app.core.config import get_data_root
 from app.ingestion.extractor import extract_content
+from app.ingestion.tidy import tidy_content
 from app.ingestion.fetcher import FetchError, FetchRefusedError, fetch_url
 from app.ingestion.title import extract_title
 from app.providers.base import ProviderError
@@ -211,7 +212,7 @@ def _add_to_library(data_root: Path, item: dict) -> SourceRecord:
         content = f"{excerpt}\n\n_{EXCERPT_ONLY_NOTE} ({exc.message.rstrip('.')}). Original: {item['url']}_"
         return create_source(data_root, item["title"], content, source_url=item["url"])
     title = extract_title(html, item["url"]) or item["title"]
-    content = extract_content(html, item["url"], data_root)
+    content = tidy_content(extract_content(html, item["url"], data_root), title, data_root)
     return create_source_from_url(data_root, item["url"], title, html, content)
 
 
