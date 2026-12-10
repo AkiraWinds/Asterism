@@ -25,6 +25,7 @@ from email.message import Message
 from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 
+from langfuse import observe
 from lxml import html as lxml_html
 
 from app.constants import MAX_ATTEMPTS
@@ -125,6 +126,7 @@ def parse_extraction_response(raw: str) -> list[dict]:
     return result
 
 
+@observe(name="extract-newsletter-stories", capture_input=False)
 def extract_stories(provider: Provider, newsletter_name: str, text: str) -> list[dict]:
     prompt = build_extraction_prompt(newsletter_name, text)
     last_error: Exception = ValueError("unknown error")

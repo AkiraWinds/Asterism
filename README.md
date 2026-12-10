@@ -187,6 +187,17 @@ or, for a direct API key instead of a CLI session:
 
 The knowledge graph's embedding step always calls OpenAI directly (Anthropic has no embeddings endpoint, and CLI providers can't embed at all) — set `"embeddings_api_key"` in the same `config.json` for that feature to work. `"embeddings_model"` is optional (defaults to `text-embedding-3-small`) — only change it before the graph has any concepts, since mixing embedding models mid-graph breaks similarity matching.
 
+**Tracing (optional)** — the backend can send traces of every LLM call to [Langfuse](https://langfuse.com) (Cloud or self-hosted). It's off unless these are set in the backend's environment (for the launchd service, add them to the plist's `EnvironmentVariables`):
+
+```bash
+export LANGFUSE_PUBLIC_KEY=pk-lf-...
+export LANGFUSE_SECRET_KEY=sk-lf-...
+export LANGFUSE_BASE_URL=https://cloud.langfuse.com   # or https://us.cloud.langfuse.com, or your self-hosted URL
+export LANGFUSE_TRACING_ENVIRONMENT=development       # optional; keeps dev traces apart from daily use
+```
+
+Traces contain the full prompts, so your source text and chat messages go to that Langfuse project. Self-host Langfuse if that text shouldn't leave your machine. You get one trace per unit of work (`analyze-source`, `chat-turn` grouped into a session per conversation, `extract-content`, `ingest-highlight`, `compile-wiki`, `refresh-radar`, …), with each model call nested inside as an `llm-completion` generation. API providers also report the model and token usage; the CLI providers don't, so their generations have input and output only.
+
 **Frontend** (Next.js, port 3000):
 
 ```bash

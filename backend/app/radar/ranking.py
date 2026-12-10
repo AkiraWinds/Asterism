@@ -10,6 +10,8 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 
+from langfuse import observe
+
 from app.graph_store.store import nearest_neighbors
 from app.providers.embeddings import embed_text
 from app.repositories.config_repository import DEFAULT_EMBEDDINGS_MODEL
@@ -55,6 +57,7 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / (norm_a * norm_b)
 
 
+@observe(name="rank-candidates", capture_input=False, capture_output=False)
 def coarse_filter(
     graph_db_path: Path, embeddings_api_key: str, items: list[dict], boost_terms: list[str], top_n: int = 20,
     embeddings_model: str = DEFAULT_EMBEDDINGS_MODEL, return_rejected: bool = False,

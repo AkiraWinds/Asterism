@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
+from langfuse import get_client, observe, propagate_attributes
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from app.analysis.nodes import run_triage
@@ -243,7 +244,9 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
 
 
 @router.post("/preview-triage", response_model=TriagePreviewResponse)
+@observe(name="preview-triage", capture_input=False)
 def preview_triage_endpoint(payload: SourceCreateRequest):
+    get_client().update_current_span(input={"url": payload.url})
     data_root = get_data_root()
 
     if not payload.url or not payload.html:
@@ -375,6 +378,7 @@ def delete_source_endpoint(source_id: str):
 
 
 @router.post("/{source_id}/analyze", response_model=AnalysisResult)
+@observe(name="analyze-source")
 def analyze_source_endpoint(source_id: str):
     data_root = get_data_root()
 
@@ -576,25 +580,34 @@ def post_chat_endpoint(source_id: str, payload: ChatRequest, conversation_id: st
         ),
     )
 
+    # One trace per chat turn, grouped into a Langfuse session per conversation.
+    # @observe (rather than a `with` span) because Starlette advances this
+    # generator from a fresh threadpool context on every chunk; observe's
+    # generator wrapper re-enters one preserved context for each step.
+    @observe(name="chat-turn", capture_output=False)
     def event_stream():
+        get_client().update_current_span(input=payload.message, metadata={"source_id": source_id})
         collected = ""
-        try:
-            for chunk in provider.stream_complete(prompt):
-                collected += chunk
-                yield f"data: {json.dumps({'text': chunk})}\n\n"
-        except ProviderError as exc:
-            logger.warning(
-                "Chat stream provider error source_id=%s type=%s", source_id, type(exc).__name__
-            )
-            append_conversation_turn(
-                data_root,
-                source_id,
-                resolved_id,
-                ChatTurn(role="assistant", content=collected, truncated=True, created_at=_now_iso()),
-            )
-            yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
-            return
+        with propagate_attributes(session_id=resolved_id):
+            try:
+                for chunk in provider.stream_complete(prompt):
+                    collected += chunk
+                    yield f"data: {json.dumps({'text': chunk})}\n\n"
+            except ProviderError as exc:
+                logger.warning(
+                    "Chat stream provider error source_id=%s type=%s", source_id, type(exc).__name__
+                )
+                get_client().update_current_span(output=collected, level="ERROR", status_message=str(exc))
+                append_conversation_turn(
+                    data_root,
+                    source_id,
+                    resolved_id,
+                    ChatTurn(role="assistant", content=collected, truncated=True, created_at=_now_iso()),
+                )
+                yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
+                return
 
+        get_client().update_current_span(output=collected)
         append_conversation_turn(
             data_root,
             source_id,

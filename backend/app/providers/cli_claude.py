@@ -2,7 +2,10 @@ import os
 import shutil
 import subprocess
 
+from langfuse import observe
+
 from app.providers.base import Provider, ProviderError, ProviderMissingError, ProviderTimeoutError
+from app.tracing import LLM_GENERATION, record_llm_input
 
 TIMEOUT_SECONDS = 600
 
@@ -11,7 +14,11 @@ class ClaudeCliProvider(Provider):
     def __init__(self, command: str = "claude"):
         self._command = command
 
+    # The CLI's text output reports neither model nor token usage, so these
+    # generations carry input/output/latency only.
+    @observe(name=LLM_GENERATION, as_type="generation", capture_input=False)
     def complete(self, prompt: str) -> str:
+        record_llm_input(prompt, provider="cli_claude")
         resolved = shutil.which(self._command)
         if resolved is None:
             raise ProviderMissingError(

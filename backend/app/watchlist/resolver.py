@@ -10,6 +10,8 @@ docs/superpowers/specs/2026-08-01-entity-extraction-reference-lookup-design.md.
 from datetime import datetime, timezone
 from pathlib import Path
 
+from langfuse import get_client, observe
+
 from app.graph_store.store import (
     get_watchlist_entry,
     graph_db_path,
@@ -42,6 +44,7 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+@observe(name="resolve-watchlist-entry", capture_input=False)
 def resolve_watchlist_entry(
     data_root: Path, entry_id: str, llm_provider: Provider, embeddings_api_key: str, brave_api_key: str | None,
     embeddings_model: str = DEFAULT_EMBEDDINGS_MODEL,
@@ -51,6 +54,7 @@ def resolve_watchlist_entry(
     entry = get_watchlist_entry(db_path, entry_id)
     if entry is None:
         raise ValueError(f"No watchlist entry with id {entry_id!r}")
+    get_client().update_current_span(input={"term": entry["term"]})
 
     term_embedding = embed_text(embeddings_api_key, entry["term"], model=embeddings_model)
     neighbors = nearest_neighbors(db_path, term_embedding, top_k=1)

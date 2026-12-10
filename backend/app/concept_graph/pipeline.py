@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from langfuse import observe
+
 from app.concept_graph.prompts import (
     build_dedup_prompt,
     build_extraction_prompt,
@@ -248,6 +250,7 @@ def _dedupe_and_insert(
     return created_concepts, created_edges, queued, None
 
 
+@observe(name="ingest-highlight", capture_input=False)
 def process_highlight(
     data_root: Path,
     source_id: str,
@@ -284,6 +287,7 @@ def process_highlight(
     return HighlightProcessResult(highlight=highlight, concepts=concepts, edges=edges, queued=queued)
 
 
+@observe(name="ingest-source-concepts", capture_input=False)
 def process_source_concepts(
     data_root: Path,
     source_id: str,
@@ -322,6 +326,7 @@ def process_source_concepts(
     )
 
 
+@observe(name="promote-concept", capture_input=False)
 def promote_concept(
     data_root: Path,
     source_id: str,

@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from langfuse import observe
+
 from app.graph_store.store import graph_db_path
 from app.graph_store.store import init_db as init_graph_db
 from app.ingestion.extractor import extract_content
@@ -80,6 +82,7 @@ def _now_iso() -> str:
 ProgressCallback = Callable[[dict], None]
 
 
+@observe(name="refresh-radar", capture_input=False)
 def refresh_radar(
     data_root: Path, provider: Provider, embeddings_api_key: str, embeddings_model: str = DEFAULT_EMBEDDINGS_MODEL,
     on_progress: ProgressCallback | None = None,

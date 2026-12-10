@@ -11,6 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from langfuse import get_client  # noqa: E402
+
 from app.core.config import get_data_root  # noqa: E402
 from app.providers.factory import build_provider  # noqa: E402
 from app.repositories.config_repository import ConfigError, load_config  # noqa: E402
@@ -27,6 +29,7 @@ def main() -> int:
 
     provider = build_provider(config, data_root)
     result = run_compile(data_root, provider)
+    get_client().flush()  # short-lived process: send buffered traces before exit
     print(json.dumps(result))
     return 0
 

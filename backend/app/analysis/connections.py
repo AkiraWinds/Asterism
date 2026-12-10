@@ -10,6 +10,8 @@ Then assembles the final AnalysisResult from all analysis phases.
 
 from datetime import datetime, timezone
 
+from langfuse import observe
+
 from app.analysis.parsing import NodeOutputError, extract_json
 from app.analysis.prompts import build_coarse_filter_prompt, build_detailed_compare_prompt
 from app.analysis.state import AnalysisState
@@ -21,6 +23,7 @@ from app.schemas.analysis import AnalysisResult, Connection
 MAX_CANDIDATES = 5
 
 
+@observe(name="find-connections", capture_input=False)
 def find_connections(state: AnalysisState) -> dict:
     # Early exit: need both digest and claims to find connections
     digest = state.get("digest")

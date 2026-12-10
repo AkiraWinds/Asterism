@@ -1,8 +1,9 @@
 from typing import Iterator
 
-import openai
+from langfuse.openai import openai  # drop-in: traces each call as a generation with model + token usage
 
 from app.providers.base import Provider, ProviderConfigError, ProviderError
+from app.tracing import LLM_GENERATION
 
 MODEL = "gpt-6-luna"
 
@@ -18,6 +19,7 @@ class OpenAiApiProvider(Provider):
             response = client.chat.completions.create(
                 model=MODEL,
                 messages=[{"role": "user", "content": prompt}],
+                name=LLM_GENERATION,
             )
         except openai.AuthenticationError as exc:
             raise ProviderConfigError(str(exc)) from exc
@@ -34,9 +36,12 @@ class OpenAiApiProvider(Provider):
                 model=MODEL,
                 messages=[{"role": "user", "content": prompt}],
                 stream=True,
+                # Final chunk carries token usage (and no choices) so the trace gets cost data.
+                stream_options={"include_usage": True},
+                name=LLM_GENERATION,
             )
             for chunk in stream:
-                delta = chunk.choices[0].delta.content
+                delta = chunk.choices[0].delta.content if chunk.choices else None
                 if delta:
                     yield delta
         except openai.AuthenticationError as exc:

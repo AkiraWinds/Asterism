@@ -10,6 +10,8 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
+from langfuse import observe
+
 from app.graph_store.store import graph_db_path, init_db, list_concepts, list_edges
 from app.providers.base import Provider, ProviderError
 from app.wiki.hashing import provenance_hash
@@ -62,6 +64,7 @@ def _scan_existing_pages(wiki_dir: Path) -> dict[str, dict]:
     return pages
 
 
+@observe(name="compile-wiki", capture_input=False)
 def run_compile(data_root: Path, llm_provider: Provider) -> dict:
     db_path = graph_db_path(data_root)
     init_db(db_path)

@@ -11,6 +11,8 @@ docs/superpowers/specs/2026-08-02-radar-content-discovery-design.md.
 import json
 import re
 
+from langfuse import observe
+
 from app.constants import MAX_ATTEMPTS
 from app.providers.base import Provider, ProviderConfigError, ProviderError, ProviderMissingError
 
@@ -71,6 +73,7 @@ def parse_judge_response(raw: str) -> dict:
     }
 
 
+@observe(name="judge-article", capture_input=False)
 def judge_item(provider: Provider, article_text: str, source_name: str, interest_terms: list[str]) -> dict:
     prompt = build_judge_prompt(article_text, source_name, interest_terms)
 
