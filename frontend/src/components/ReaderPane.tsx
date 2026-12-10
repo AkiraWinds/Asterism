@@ -153,22 +153,15 @@ export function ReaderPane({
   }, [sourceId, onMarkedRead]);
 
   // Each tab is a fresh reading position — reset scroll and any pending
-  // dwell timer from a previous tab when switching. Also re-runs whenever
-  // `source.analysis` changes — that's the same condition the JSX below uses
-  // to decide whether AnalysisTabs (which is what actually mounts the Reader
-  // content into the pane) is rendered at all, vs. the "Analyze"/"Analyzing…"
-  // button. Before analysis finishes, the pane only holds the title + that
-  // button, which is always short — checking un-scrollability against
-  // `source?.content` (a string that's already available pre-analysis) would
-  // measure that placeholder instead of the real content and start the dwell
-  // timer on every freshly created source. Gating on `source?.analysis`
-  // ensures this only ever measures the pane once the real Reader content is
-  // actually mounted.
+  // dwell timer from a previous tab when switching. Keyed on the source's id,
+  // not its analysis: the Reader content is mounted as soon as the source
+  // loads, and analysis landing mid-read must not yank the pane back to the
+  // top.
   useEffect(() => {
     const el = paneRef.current;
     el?.scrollTo({ top: 0 });
     clearDwellTimer();
-    if (activeTab === "reader" && source?.analysis != null && el && el.scrollHeight <= el.clientHeight) {
+    if (activeTab === "reader" && source != null && el && el.scrollHeight <= el.clientHeight) {
       // Content fits on screen without scrolling — no "scroll" DOM event will
       // ever fire, so a scroll-driven check alone would never see this
       // reach 100%. Treat "nothing left to scroll" the same as "scrolled all
@@ -181,7 +174,10 @@ export function ReaderPane({
     } else {
       setScrollPct(0);
     }
-  }, [activeTab, source?.analysis, startDwellTimer, clearDwellTimer]);
+    // `source` is deliberately not a dependency: only a new source (its id)
+    // is a fresh reading position, not every update to it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, source?.id, startDwellTimer, clearDwellTimer]);
 
   useEffect(() => {
     return () => {
@@ -216,7 +212,7 @@ export function ReaderPane({
     const el = paneRef.current;
     if (
       activeTab === "reader" &&
-      source?.analysis != null &&
+      source != null &&
       el &&
       el.scrollHeight <= el.clientHeight &&
       !alreadyMarkedRead.current
@@ -271,25 +267,28 @@ export function ReaderPane({
 
           {source.analysis?.triage && <TriageStrip triage={source.analysis.triage} />}
 
+          {analyzing && !source.analysis && (
+            <p role="status" className="mt-4 text-[0.8125rem] italic text-muted-foreground">
+              Analyzing… Digest, Critique and Claims fill in when it&apos;s done.
+            </p>
+          )}
+
           {error && <p className="mt-4 text-[0.8125rem] text-destructive">{error}</p>}
 
           <div ref={contentRef}>
-            {source.analysis ? (
-              <AnalysisTabs
-                sourceId={source.id}
-                title={source.title}
-                content={source.content}
-                analysis={source.analysis}
-                onRetry={handleAnalyze}
-                retrying={analyzing}
-                active={activeTab}
-                onTabChange={setActiveTab}
-              />
-            ) : (
-              <Button variant="primary" onClick={handleAnalyze} disabled={analyzing} className="mt-6">
-                {analyzing ? "Analyzing…" : "Analyze"}
-              </Button>
-            )}
+            {/* The article is readable right away; analysis (usually already
+                started in the background when the source was added) fills in
+                the AI tabs and the triage strip when it lands. */}
+            <AnalysisTabs
+              sourceId={source.id}
+              title={source.title}
+              content={source.content}
+              analysis={source.analysis}
+              onRetry={handleAnalyze}
+              retrying={analyzing}
+              active={activeTab}
+              onTabChange={setActiveTab}
+            />
           </div>
         </div>
       </div>

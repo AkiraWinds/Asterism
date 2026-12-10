@@ -58,7 +58,7 @@ def test_dismiss_item_marks_status(tmp_path: Path, monkeypatch):
     assert client.get("/radar").json()["items"] == []
 
 
-def test_add_item_creates_library_source(tmp_path: Path, monkeypatch):
+def test_add_item_creates_library_source(tmp_path: Path, monkeypatch, background_analysis_calls):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
     _write_config(tmp_path)
     db_path = radar_db_path(tmp_path)
@@ -75,6 +75,8 @@ def test_add_item_creates_library_source(tmp_path: Path, monkeypatch):
 
     assert response.status_code == 200
     assert client.get("/radar").json()["items"] == []  # no longer 'new'
+    # Analysis starts in the background on add, not when the article is opened.
+    assert background_analysis_calls == [response.json()["id"]]
 
 
 def test_dismiss_already_added_item_returns_409(tmp_path: Path, monkeypatch):
@@ -297,7 +299,7 @@ def test_release_radar_item_does_not_resurrect_concurrent_dismiss(tmp_path: Path
     assert get_radar_item(db_path, "i1")["status"] == "dismissed"
 
 
-def test_add_item_falls_back_to_excerpt_when_site_blocks_fetch(tmp_path: Path, monkeypatch):
+def test_add_item_falls_back_to_excerpt_when_site_blocks_fetch(tmp_path: Path, monkeypatch, background_analysis_calls):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
     _write_config(tmp_path)
     db_path = radar_db_path(tmp_path)
@@ -323,6 +325,7 @@ def test_add_item_falls_back_to_excerpt_when_site_blocks_fetch(tmp_path: Path, m
     assert source["title"] == "A"
     assert "why agents may not need an LLM" in source["content"]
     assert "full article couldn't be fetched" in source["content"]
+    assert background_analysis_calls == [response.json()["id"]]
 
     from app.radar_store.store import get_radar_item
     from app.repositories.source_repository import list_source_urls
