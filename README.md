@@ -54,7 +54,7 @@ Everything in [What ships today](#what-ships-today) is what actually exists righ
 
 ### Capture, triage, and cross-check
 
-- **Capture** — paste a URL or raw text and Asterism fetches, extracts, and stores it (`trafilatura`, with an AI fallback for thin extractions). Long pages go to the AI fallback in ordered chunks rather than being truncated, so nothing past the first ~120K characters gets dropped.
+- **Capture** — paste a URL or raw text and Asterism fetches, extracts, and stores it (`trafilatura`, with an AI fallback for thin extractions). Long pages go to the AI fallback in ordered chunks rather than being truncated, so nothing past the first ~120K characters gets dropped. A saved page then gets one AI tidy pass: the model picks page-chrome lines near the start and end to drop (event labels, "Loading…", button text, the repeated title) and folds the byline into one line. It only deletes lines, never rewrites the article.
 - **Triage Card** — every source gets a read-time estimate, a density/novelty read, and a deep-read/skim/skip recommendation before you commit to reading it.
 - **Digest, Critique, Claims** — a LangGraph fan-out/fan-in pipeline pulls a summary, hidden assumptions, and atomic, source-quote-anchored claims out of the content, each field independently retryable.
 - **Source-to-source connections** — claims are checked against your existing library for what they support, repeat, or contradict.

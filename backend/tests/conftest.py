@@ -15,3 +15,11 @@ def background_analysis_calls(monkeypatch):
     monkeypatch.setattr("app.routers.sources.analyze_in_background", record)
     monkeypatch.setattr("app.routers.radar.analyze_in_background", record)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def no_tidy_pass(monkeypatch):
+    """The capture-time AI tidy pass (app/ingestion/tidy.py) is a provider call;
+    endpoint tests keep content as extracted. Tidy itself is tested directly."""
+    for module in ("app.routers.sources", "app.routers.radar"):
+        monkeypatch.setattr(f"{module}.tidy_content", lambda content, title, data_root: content)

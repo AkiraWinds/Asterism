@@ -25,6 +25,7 @@ from app.graph_store.store import (
     init_db,
 )
 from app.ingestion.extractor import ExtractionFailedError, extract_content
+from app.ingestion.tidy import tidy_content
 from app.ingestion.fetcher import (
     FetchBlockedError,
     FetchError,
@@ -229,6 +230,8 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
     except ExtractionFailedError as exc:
         logger.warning("Ingestion extraction found no content url=%s", payload.url)
         return _error_response(422, "no_content", str(exc))
+
+    content = tidy_content(content, title, data_root)
 
     try:
         record = create_source_from_url(data_root, payload.url, title, html, content)
