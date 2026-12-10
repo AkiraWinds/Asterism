@@ -32,6 +32,7 @@ def test_create_and_get_source(tmp_path: Path, monkeypatch):
     get_response = client.get(f"/sources/{created['id']}")
     assert get_response.status_code == 200
     assert get_response.json()["content"].strip() == "Body"
+    assert get_response.json()["source_url"] is None
 
 
 def test_list_sources(tmp_path: Path, monkeypatch):
@@ -128,6 +129,8 @@ def test_create_source_from_url_twice_returns_existing_source_without_refetching
     # The duplicate check runs before fetch_url, so a re-posted URL never
     # triggers a second fetch.
     assert fetch_calls["n"] == 1
+    # The reader links back to the original page.
+    assert client.get(f"/sources/{first['id']}").json()["source_url"] == "https://example.com/article"
 
 
 def test_concurrent_create_source_from_url_does_not_produce_duplicate_directories(tmp_path: Path, monkeypatch):

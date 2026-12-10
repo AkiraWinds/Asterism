@@ -22,6 +22,7 @@ class SourceRecord:
     created_at: str
     content: str
     read_at: str | None = None
+    source_url: str | None = None
 
 
 def _write_source(data_root: Path, meta: dict, content: str, html: str | None = None) -> SourceRecord:
@@ -120,6 +121,7 @@ def get_source(data_root: Path, source_id: str) -> SourceRecord | None:
         created_at=meta["created_at"],
         content=body,
         read_at=reading_state.read_at if reading_state else None,
+        source_url=meta.get("source_url"),
     )
 
 

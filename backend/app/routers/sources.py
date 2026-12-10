@@ -324,7 +324,7 @@ def get_source_endpoint(source_id: str) -> SourceDetailResponse:
     analysis = read_analysis(data_root, source_id)
     return SourceDetailResponse(
         id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=analysis,
-        read_at=record.read_at,
+        read_at=record.read_at, source_url=record.source_url,
     )
 
 

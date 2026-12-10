@@ -75,6 +75,8 @@ export interface SourceSummary {
 export interface SourceDetail extends SourceSummary {
   content: string;
   analysis: AnalysisResult | null;
+  /** The page a URL capture came from; null for pasted text. */
+  source_url: string | null;
 }
 
 export interface ChatTurn {
