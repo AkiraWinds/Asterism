@@ -118,16 +118,39 @@ mark { background: var(--color-muted); color: inherit; padding: 0 2px; }
   font-size: 1.15625rem; /* 18.5px */
   line-height: 1.7;
 }
-/* Reader tab: once the pane is wide enough to give the article ~80% of it
-   (ReaderPane's column), step the type up so the longer line still holds
-   about 80-85 characters instead of stretching to 95+. Only the Reader tab:
-   wiki and chat keep the base size. */
-@container (min-width: 640px) {
-  .prose-reader { font-size: 1.3125rem; line-height: 1.75; } /* 21px */
+/* Reader tab: Source Serif 4 has sturdier strokes than Newsreader on dark
+   backgrounds. The tighter measure, 18.5px size and 1.6 leading keep long
+   articles comfortable; wiki and chat deliberately keep the base style. */
+.prose-reader {
+  --tw-prose-body: color-mix(in srgb, var(--color-foreground) 92%, var(--color-background));
+  --tw-prose-bold: var(--color-foreground);
+  color: var(--tw-prose-body);
+  font-family: var(--font-source-serif), Georgia, serif;
+  font-size: 1.15625rem; /* 18.5px */
+  font-weight: 420;
+  line-height: 1.6;
 }
 .prose-paper :where(h1, h2, h3, h4):not(:where(.not-prose *)) {
   font-family: var(--font-serif), Georgia, serif;
   font-weight: 500;
+}
+.prose-reader :where(h1, h2):not(:where(.not-prose *)) {
+  color: var(--color-foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.prose-reader :where(h1):not(:where(.not-prose *)) { font-size: 1.625rem; }
+.prose-reader :where(h2):not(:where(.not-prose *)) { font-size: 1.3125rem; }
+.prose-reader :where(h3, h4):not(:where(.not-prose *)) {
+  color: var(--color-accent);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
 }
 .prose-paper :where(a):not(:where(.not-prose *)) {
   text-decoration-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
