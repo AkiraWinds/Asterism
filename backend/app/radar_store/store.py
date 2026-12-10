@@ -274,3 +274,33 @@ def list_all_radar_item_urls(db_path: Path) -> set[str]:
     with _connect(db_path) as conn:
         rows = conn.execute("SELECT url, canonical_url FROM radar_items").fetchall()
         return {url for row in rows for url in row if url}
+
+
+def dismiss_stale_radar_items(db_path: Path, before_iso: str) -> list[str]:
+    """Dismiss every 'new' item created before `before_iso` that was never
+    added to the library; return the ids it dismissed (for undo)."""
+    with _connect(db_path) as conn:
+        ids = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM radar_items WHERE status = 'new' AND added_source_id IS NULL AND created_at < ?",
+                (before_iso,),
+            ).fetchall()
+        ]
+        if ids:
+            conn.executemany("UPDATE radar_items SET status = 'dismissed' WHERE id = ? AND status = 'new'", [(i,) for i in ids])
+            conn.commit()
+        return ids
+
+
+def restore_radar_items(db_path: Path, ids: list[str]) -> int:
+    """Undo a dismissal: put 'dismissed' items back to 'new'. Items that have
+    since changed state are left alone. Returns how many were restored."""
+    if not ids:
+        return 0
+    with _connect(db_path) as conn:
+        cur = conn.executemany(
+            "UPDATE radar_items SET status = 'new' WHERE id = ? AND status = 'dismissed'", [(i,) for i in ids]
+        )
+        conn.commit()
+        return cur.rowcount

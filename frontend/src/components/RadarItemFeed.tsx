@@ -5,11 +5,34 @@
 // component reports mutations up. Per-item pending/error/added state is local.
 // Added items stay in place showing "✓ Added to library · Open →" instead of
 // vanishing, so the reader can jump straight to the new source.
-import { Dispatch, SetStateAction, useState } from "react";
+// Items are grouped by the day they arrived: the newest day starts open, older
+// days start folded, and the reader's open/closed choices persist per day.
+import { Dispatch, SetStateAction, useEffect, useState } from "react";
 import Link from "next/link";
 import { addRadarItem, dismissRadarItem, FeedSource, RadarItem } from "@/lib/api";
 import { TextAction } from "./ui";
 import { relativeTime } from "@/lib/relativeTime";
+import { dayLabel, groupByDay, isStale, STALE_DAYS } from "@/lib/radarDays";
+
+const EXPANDED_KEY = "asterism-radar-expanded-days";
+
+function readExpanded(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeExpanded(value: Record<string, boolean>) {
+  try {
+    window.localStorage.setItem(EXPANDED_KEY, JSON.stringify(value));
+  } catch {
+    // Storage full or blocked: the choice just won't survive a reload.
+  }
+}
 
 interface RadarItemFeedProps {
   items: RadarItem[];
@@ -26,6 +49,19 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
   const [pendingAction, setPendingAction] = useState<{ id: string; action: "add" | "dismiss" } | null>(null);
   const [itemError, setItemError] = useState<{ id: string; message: string } | null>(null);
   const [added, setAdded] = useState<Record<string, string>>({});
+  // Only the reader's explicit toggles; untouched days fall back to "newest open".
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  // Read after mount so the server render (no localStorage) matches the first client render.
+  useEffect(() => setExpanded(readExpanded()), []);
+
+  function toggleDay(key: string, open: boolean) {
+    setExpanded((prev) => {
+      const next = { ...prev, [key]: !open };
+      writeExpanded(next);
+      return next;
+    });
+  }
 
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name;
 
@@ -35,6 +71,10 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
     try {
       const result = await addRadarItem(item.id);
       setAdded((prev) => ({ ...prev, [item.id]: result.id }));
+      // Mirror the new state up so the page's "Clear old" count skips it.
+      onItemsChange((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, status: "added", added_source_id: result.id } : i)),
+      );
     } catch (err) {
       setItemError({ id: item.id, message: err instanceof Error ? err.message : "Failed to add item" });
     } finally {
@@ -55,18 +95,31 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
     }
   }
 
-  return (
-    <ul className="divide-y divide-border">
-      {items.map((item) => {
+  const groups = groupByDay(items);
+
+  function renderItem(item: RadarItem) {
         const addedId = added[item.id] ?? item.added_source_id;
         const pending = pendingAction?.id === item.id;
+        const stale = isStale(item);
         const meta = [sourceName(item.source_id), relativeTime(item.published_at ?? item.created_at)]
           .filter(Boolean)
           .join(" · ");
         const body = item.summary || item.reasoning;
         return (
           <li key={item.id} className="py-6">
-            {meta && <p className="text-[0.75rem] text-muted-foreground">{meta}</p>}
+            {(meta || stale) && (
+              <p className="flex items-baseline gap-2 text-[0.75rem] text-muted-foreground">
+                {meta}
+                {stale && (
+                  <span
+                    className="sc rounded-full border border-border px-1.5 text-[0.625rem]"
+                    title={`On Radar for ${STALE_DAYS}+ days`}
+                  >
+                    {STALE_DAYS}d+
+                  </span>
+                )}
+              </p>
+            )}
             <a
               href={item.url}
               target="_blank"
@@ -116,7 +169,40 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
             )}
           </li>
         );
+  }
+
+  return (
+    <div>
+      {groups.map((group, index) => {
+        const open = expanded[group.key] ?? index === 0;
+        const staleCount = group.items.filter((i) => isStale(i)).length;
+        const label = dayLabel(group.key);
+        const count = label === "Today" ? `${group.items.length} new` : String(group.items.length);
+        return (
+          <section key={group.key} className="border-b border-border last:border-b-0">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => toggleDay(group.key, open)}
+              className="flex w-full items-baseline gap-2 py-4 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            >
+              <span aria-hidden className={`inline-block w-3 text-[0.6875rem] transition-transform duration-150 ${open ? "rotate-90" : ""}`}>
+                ▸
+              </span>
+              <span className="sc text-[0.75rem]">
+                {label} · {count}
+              </span>
+              <span className="flex-1" />
+              {staleCount > 0 && (
+                <span className="sc text-[0.6875rem]">
+                  {staleCount === group.items.length ? `${STALE_DAYS}d+` : `${staleCount} × ${STALE_DAYS}d+`}
+                </span>
+              )}
+            </button>
+            {open && <ul className="divide-y divide-border border-t border-border">{group.items.map(renderItem)}</ul>}
+          </section>
+        );
       })}
-    </ul>
+    </div>
   );
 }

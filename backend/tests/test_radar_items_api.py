@@ -411,3 +411,47 @@ def test_excerpt_only_source_does_not_block_capturing_the_full_page(tmp_path: Pa
     assert body["id"] != excerpt_id
     assert not body.get("duplicate")
     assert body["content"] == "full body"
+
+
+def _insert(db_path: Path, item_id: str, days_ago: float) -> None:
+    insert_radar_item(
+        db_path, item_id=item_id, source_id="seed_0", url=f"https://example.com/{item_id}", title=item_id,
+        summary="s", published_at=None, relevance_score=0.5, quality_score=0.5, reasoning="r",
+        created_at=(datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(),
+    )
+
+
+def test_dismiss_stale_clears_only_items_five_days_or_older(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert(db_path, "six_days", 6)
+    _insert(db_path, "four_days", 4)
+    _insert(db_path, "today", 0)
+    _insert(db_path, "added_old", 7)
+    from app.radar_store.store import update_radar_item_status
+
+    update_radar_item_status(db_path, "added_old", status="added", added_source_id="src_1")
+
+    response = client.post("/radar/items/dismiss-stale", json={"older_than_days": 5})
+
+    assert response.status_code == 200
+    assert response.json()["ids"] == ["six_days"]
+    assert sorted(i["id"] for i in client.get("/radar").json()["items"]) == ["four_days", "today"]
+    from app.radar_store.store import get_radar_item
+
+    assert get_radar_item(db_path, "added_old")["status"] == "added"
+
+
+def test_restore_brings_cleared_items_back(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert(db_path, "old", 6)
+    ids = client.post("/radar/items/dismiss-stale", json={"older_than_days": 5}).json()["ids"]
+    assert client.get("/radar").json()["items"] == []
+
+    response = client.post("/radar/items/restore", json={"ids": ids})
+
+    assert response.status_code == 204
+    assert [i["id"] for i in client.get("/radar").json()["items"]] == ["old"]
