@@ -87,7 +87,7 @@ ProgressCallback = Callable[[dict], None]
 
 def refresh_radar(
     data_root: Path, provider: Provider, embeddings_api_key: str, embeddings_model: str = DEFAULT_EMBEDDINGS_MODEL,
-    on_progress: ProgressCallback | None = None,
+    on_progress: ProgressCallback | None = None, source_ids: set[str] | None = None,
 ) -> dict:
     """Run one Radar refresh pass across all enabled feed sources.
 
@@ -115,6 +115,9 @@ def refresh_radar(
          surfaced while judging is additionally recorded against that item's
          source for visibility, but still doesn't stop the rest of the
          shortlist from being judged.
+
+    source_ids limits the run to those enabled sources (a catch-up run that
+    retries only the ones that haven't succeeded today); None means all.
     """
     db_path = radar_db_path(data_root)
     init_db(db_path)
@@ -147,7 +150,9 @@ def refresh_radar(
         except Exception:  # noqa: BLE001 - a broken progress listener must never break the run
             logger.exception("Radar progress callback failed")
 
-    enabled_sources = [s for s in list_feed_sources(db_path) if s["enabled"]]
+    enabled_sources = [
+        s for s in list_feed_sources(db_path) if s["enabled"] and (source_ids is None or s["id"] in source_ids)
+    ]
     emit("fetching", 0, len(enabled_sources))
 
     # Pass 1: fetch + dedup. A source's fetch status is settled here and
