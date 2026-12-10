@@ -54,7 +54,7 @@ def sources_not_refreshed_today(data_root: Path) -> set[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--catch-up", type=int, metavar="HOUR", help="refresh only after HOUR local time, and only sources without a successful refresh today")
+    parser.add_argument("--catch-up", type=int, choices=range(24), metavar="HOUR", help="refresh only after HOUR local time, and only sources without a successful refresh today")
     args = parser.parse_args(argv)
 
     data_root = get_data_root()

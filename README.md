@@ -100,7 +100,7 @@ launchctl list com.asterism.radar-refresh
 tail ~/Library/Logs/asterism-radar-refresh.log
 ```
 
-launchd calls it every hour, and `--catch-up 8` makes it refresh once a day after 08:00 (change the `8` in the plist to move it) and exit straight away otherwise. If a run fails, say a laptop's network drops while it's asleep, the next hour retries just the sources that haven't succeeded that day. A dropped Gmail connection is also retried a couple of times within the run. Output/errors land in `~/Library/Logs/asterism-radar-refresh.log`. The same template pattern can be copied for `backend/scripts/wiki_compile.py`.
+launchd calls it at the top of every hour, plus once on wake for any hours the machine slept through, and `--catch-up 8` makes it refresh once a day after 08:00 (change the `8` in the plist to move it) and exit straight away otherwise. If a run fails, say a laptop's network drops while it's asleep, the next hour retries just the sources that haven't succeeded that day. A dropped Gmail connection is also retried a couple of times within the run. Output/errors land in `~/Library/Logs/asterism-radar-refresh.log`. The same template pattern can be copied for `backend/scripts/wiki_compile.py`.
 
 #### Email newsletters as a Radar source
 

@@ -7,6 +7,10 @@
 
     <key>ProgramArguments</key>
     <array>
+        <!-- caffeinate -i keeps a dark wake from going back to sleep in the
+             middle of a run, which drops its network connections. -->
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
         <string>__PYTHON_BIN__</string>
         <string>__REPO_ROOT__/backend/scripts/radar_refresh.py</string>
         <string>--catch-up</string>
@@ -24,13 +28,18 @@
         <string>__PATH__</string>
     </dict>
 
-    <!-- Called every hour; with "catch-up 8" above the script refreshes once a
-         day after 08:00 and otherwise exits at once. A run lost to a laptop
-         asleep in a dark wake, or to a dropped connection, is retried the
-         next hour, for just the sources that haven't succeeded today. launchd
-         folds the hours missed while asleep into one call on wake. -->
-    <key>StartInterval</key>
-    <integer>3600</integer>
+    <!-- Called at the top of every hour (Hour left out is a wildcard); with
+         "catch-up 8" above the script refreshes once a day after 08:00 and
+         otherwise exits at once. A run lost to a dropped connection is
+         retried the next hour, for just the sources that haven't succeeded
+         today. Hours slept through are folded into one call on wake; that
+         holds for StartCalendarInterval only, as StartInterval simply skips
+         firings that fall during sleep. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
 
     <key>RunAtLoad</key>
     <false/>

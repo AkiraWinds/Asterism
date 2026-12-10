@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -55,8 +56,38 @@ def test_catch_up_does_nothing_once_every_source_refreshed_today(db_path: Path, 
     assert radar_refresh.main(["--catch-up", "0"]) == 0
 
 
+def _clock_at(monkeypatch, hour: int):
+    real = datetime
+
+    class _Clock(real):
+        @classmethod
+        def now(cls, tz=None):
+            return real.now(tz).replace(hour=hour)
+
+    monkeypatch.setattr(radar_refresh, "datetime", _Clock)
+
+
 def test_catch_up_does_nothing_before_its_hour(db_path: Path, monkeypatch):
     _source(db_path, "never")
+    _clock_at(monkeypatch, 7)
     monkeypatch.setattr(radar_refresh, "refresh_radar", lambda *a, **k: pytest.fail("should not refresh"))
 
-    assert radar_refresh.main(["--catch-up", "24"]) == 0
+    assert radar_refresh.main(["--catch-up", "8"]) == 0
+
+
+def test_catch_up_refreshes_only_the_stale_sources(db_path: Path, monkeypatch):
+    (db_path.parent.parent / "config.json").write_text(json.dumps({
+        "strategy": "api-key", "provider": "anthropic", "api_key": "k", "embeddings_api_key": "e",
+    }))
+    _source(db_path, "fresh", "ok", datetime.now(timezone.utc))
+    _source(db_path, "stale", "ok", datetime.now(timezone.utc) - timedelta(days=1))
+    calls = []
+    monkeypatch.setattr(radar_refresh, "refresh_radar", lambda *a, **k: calls.append(k["source_ids"]) or {})
+
+    assert radar_refresh.main(["--catch-up", "0"]) == 0
+    assert calls == [{"stale"}]
+
+
+def test_catch_up_rejects_an_hour_outside_the_day(db_path: Path):
+    with pytest.raises(SystemExit):
+        radar_refresh.main(["--catch-up", "24"])
