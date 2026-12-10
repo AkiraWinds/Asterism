@@ -255,17 +255,12 @@ export function ReaderPane({
         tabIndex={-1}
         className="@container flex-1 overflow-y-auto px-6 py-8 outline-none"
       >
-        {/* One centered reading column for header, tabs and body. In a pane
-            640px+ wide it takes 80% of the pane, but never less than 640px,
-            so widening the pane never narrows the column (a plain 80% would
-            drop from 640px to 512px at the breakpoint). It's capped at 48rem
-            so a very wide pane (chat collapsed, big monitor) can't stretch
-            lines past ~85 characters; the cap is in rem, so A+/A- widens or
-            narrows it with the text. Narrower panes keep the px-6 gutter.
-            The @min-* variants size against the nearest *ancestor*
-            @container (this pane), never the element that declares it,
-            which is why they live here and not on the pane itself. */}
-        <div className="mx-auto max-w-[48rem] @min-[640px]:w-[max(80%,640px)]">
+        {/* One centered reading column for header, tabs and body. The 40rem
+            cap matches the refined-serif reading mock: at 18.5px it keeps
+            lines near 65-75 characters instead of stretching across a wide
+            pane. The cap is in rem, so A+/A- widens or narrows it with the
+            text; narrower panes keep the px-6 gutter. */}
+        <div className="mx-auto w-full max-w-[40rem]">
           <h1 className="font-serif text-[1.875rem] font-medium leading-[1.15] tracking-tight text-foreground @min-[560px]:text-[2.625rem]">
             {source.title}
           </h1>
