@@ -276,21 +276,23 @@ def list_all_radar_item_urls(db_path: Path) -> set[str]:
         return {url for row in rows for url in row if url}
 
 
-def dismiss_stale_radar_items(db_path: Path, before_iso: str) -> list[str]:
-    """Dismiss every 'new' item created before `before_iso` that was never
-    added to the library; return the ids it dismissed (for undo)."""
+def dismiss_radar_items(db_path: Path, ids: list[str]) -> list[str]:
+    """Bulk dismiss by id (one-click clear). Only items still 'new' and never
+    added are touched; each row is checked and updated in one statement, so an
+    item that moved on (e.g. to 'adding') is skipped, not reported. Returns the
+    ids actually dismissed, for undo."""
+    dismissed: list[str] = []
     with _connect(db_path) as conn:
-        ids = [
-            r[0]
-            for r in conn.execute(
-                "SELECT id FROM radar_items WHERE status = 'new' AND added_source_id IS NULL AND created_at < ?",
-                (before_iso,),
-            ).fetchall()
-        ]
-        if ids:
-            conn.executemany("UPDATE radar_items SET status = 'dismissed' WHERE id = ? AND status = 'new'", [(i,) for i in ids])
-            conn.commit()
-        return ids
+        for item_id in dict.fromkeys(ids):
+            cur = conn.execute(
+                "UPDATE radar_items SET status = 'dismissed' "
+                "WHERE id = ? AND status = 'new' AND added_source_id IS NULL",
+                (item_id,),
+            )
+            if cur.rowcount:
+                dismissed.append(item_id)
+        conn.commit()
+    return dismissed
 
 
 def restore_radar_items(db_path: Path, ids: list[str]) -> int:

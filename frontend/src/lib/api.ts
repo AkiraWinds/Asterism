@@ -529,12 +529,12 @@ export async function dismissRadarItem(id: string): Promise<void> {
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to dismiss item"));
 }
 
-/** Dismiss every unadded item that has been on Radar for `olderThanDays`+ days; returns their ids (for undo). */
-export async function dismissStaleRadarItems(olderThanDays: number): Promise<string[]> {
-  const res = await fetch(`${BACKEND_URL}/radar/items/dismiss-stale`, {
+/** Dismiss exactly these items (one-click clear); returns the ids actually dismissed (for undo). */
+export async function dismissRadarItems(ids: string[]): Promise<string[]> {
+  const res = await fetch(`${BACKEND_URL}/radar/items/dismiss-many`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ older_than_days: olderThanDays }),
+    body: JSON.stringify({ ids }),
   });
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to clear old items"));
   const body = await res.json();

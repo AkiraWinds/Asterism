@@ -7,32 +7,13 @@
 // vanishing, so the reader can jump straight to the new source.
 // Items are grouped by the day they arrived: the newest day starts open, older
 // days start folded, and the reader's open/closed choices persist per day.
-import { Dispatch, SetStateAction, useEffect, useState } from "react";
+import { Dispatch, SetStateAction, useState } from "react";
 import Link from "next/link";
 import { addRadarItem, dismissRadarItem, FeedSource, RadarItem } from "@/lib/api";
 import { TextAction } from "./ui";
 import { relativeTime } from "@/lib/relativeTime";
-import { dayLabel, groupByDay, isStale, STALE_DAYS } from "@/lib/radarDays";
-
-const EXPANDED_KEY = "asterism-radar-expanded-days";
-
-function readExpanded(): Record<string, boolean> {
-  try {
-    const raw = window.localStorage.getItem(EXPANDED_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeExpanded(value: Record<string, boolean>) {
-  try {
-    window.localStorage.setItem(EXPANDED_KEY, JSON.stringify(value));
-  } catch {
-    // Storage full or blocked: the choice just won't survive a reload.
-  }
-}
+import { dayLabel, groupByDay, isPending, isStale, STALE_DAYS } from "@/lib/radarDays";
+import { setDayExpanded, useExpandedDays } from "@/lib/radarExpandedDays";
 
 interface RadarItemFeedProps {
   items: RadarItem[];
@@ -50,18 +31,7 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
   const [itemError, setItemError] = useState<{ id: string; message: string } | null>(null);
   const [added, setAdded] = useState<Record<string, string>>({});
   // Only the reader's explicit toggles; untouched days fall back to "newest open".
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-
-  // Read after mount so the server render (no localStorage) matches the first client render.
-  useEffect(() => setExpanded(readExpanded()), []);
-
-  function toggleDay(key: string, open: boolean) {
-    setExpanded((prev) => {
-      const next = { ...prev, [key]: !open };
-      writeExpanded(next);
-      return next;
-    });
-  }
+  const expanded = useExpandedDays();
 
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name;
 
@@ -177,13 +147,13 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
         const open = expanded[group.key] ?? index === 0;
         const staleCount = group.items.filter((i) => isStale(i)).length;
         const label = dayLabel(group.key);
-        const count = label === "Today" ? `${group.items.length} new` : String(group.items.length);
+        const count = label === "Today" ? `${group.items.filter(isPending).length} new` : String(group.items.length);
         return (
           <section key={group.key} className="border-b border-border last:border-b-0">
             <button
               type="button"
               aria-expanded={open}
-              onClick={() => toggleDay(group.key, open)}
+              onClick={() => setDayExpanded(group.key, !open)}
               className="flex w-full items-baseline gap-2 py-4 text-left text-muted-foreground transition-colors duration-150 hover:text-foreground"
             >
               <span aria-hidden className={`inline-block w-3 text-[0.6875rem] transition-transform duration-150 ${open ? "rotate-90" : ""}`}>

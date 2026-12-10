@@ -3,7 +3,7 @@ recommendation items. See
 docs/superpowers/specs/2026-08-02-radar-content-discovery-design.md.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class FeedSource(BaseModel):
@@ -63,13 +63,6 @@ class RadarItem(BaseModel):
 
 class RadarItemList(BaseModel):
     items: list[RadarItem] = []
-
-
-class RadarDismissStaleRequest(BaseModel):
-    """POST /radar/items/dismiss-stale: clear 'new' items that have sat on
-    Radar for at least this many days without being added."""
-
-    older_than_days: int = Field(default=5, ge=1)
 
 
 class RadarItemIds(BaseModel):

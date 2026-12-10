@@ -25,7 +25,7 @@ from app.radar_store.store import (
     claim_radar_item,
     delete_boost_topic,
     delete_feed_source,
-    dismiss_stale_radar_items,
+    dismiss_radar_items,
     get_boost_topic,
     get_feed_source,
     get_radar_item,
@@ -51,7 +51,6 @@ from app.schemas.radar import (
     FeedSourceCreateRequest,
     FeedSourceList,
     FeedSourceUpdateRequest,
-    RadarDismissStaleRequest,
     RadarItemIds,
     RadarItem,
     RadarItemList,
@@ -278,14 +277,13 @@ def post_dismiss_item_endpoint(item_id: str):
     return Response(status_code=204)
 
 
-@router.post("/items/dismiss-stale", response_model=RadarItemIds)
-def post_dismiss_stale_endpoint(payload: RadarDismissStaleRequest) -> RadarItemIds:
-    """One-click cleanup: dismiss items that have sat on Radar for
-    `older_than_days` or more without being added. Returns the dismissed ids
-    so the UI can offer Undo via POST /radar/items/restore."""
+@router.post("/items/dismiss-many", response_model=RadarItemIds)
+def post_dismiss_many_endpoint(payload: RadarItemIds) -> RadarItemIds:
+    """One-click cleanup: dismiss exactly the ids the client counted (so
+    "Clear N" clears N). Added or already-handled items are skipped. Returns
+    the dismissed ids so the UI can offer Undo via POST /radar/items/restore."""
     db_path = _ensure_db()
-    before = (datetime.now(timezone.utc) - timedelta(days=payload.older_than_days)).isoformat()
-    return RadarItemIds(ids=dismiss_stale_radar_items(db_path, before))
+    return RadarItemIds(ids=dismiss_radar_items(db_path, payload.ids))
 
 
 @router.post("/items/restore", status_code=204)
