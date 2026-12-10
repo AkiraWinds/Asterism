@@ -172,3 +172,77 @@ def test_imap_utf7_encodes_non_ascii_labels_the_way_gmail_names_them():
     assert newsletters._imap_utf7("订阅") == "&i6KWBQ-"
     assert newsletters._imap_utf7("学习/claude code") == "&W2ZOYA-/claude code"
     assert newsletters._imap_utf7("R&D") == "R&-D"
+
+
+class _FakeIMAP:
+    """Stands in for imaplib.IMAP4_SSL; `script` says how each new
+    connection behaves: an exception class to raise on login, or None."""
+
+    def __init__(self, script, raw):
+        self.script, self.raw, self.connections = script, raw, 0
+
+    def __call__(self, host, timeout=None):
+        failure = self.script[self.connections]
+        self.connections += 1
+        fake = self
+
+        class _Conn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def login(self, *a):
+                if failure:
+                    raise failure("socket error: [Errno 32] Broken pipe")
+
+            def select(self, *a, **k):
+                return "OK", None
+
+            def search(self, *a):
+                return "OK", [b"1"]
+
+            def fetch(self, *a):
+                return "OK", [(b"1", fake.raw)]
+
+        return _Conn()
+
+
+def test_fetch_messages_reconnects_after_a_dropped_connection(monkeypatch):
+    import imaplib
+    from datetime import datetime, timezone
+
+    fake = _FakeIMAP([imaplib.IMAP4.abort, BrokenPipeError, None], _newsletter().as_bytes())
+    monkeypatch.setattr(newsletters.imaplib, "IMAP4_SSL", fake)
+    monkeypatch.setattr(newsletters.time, "sleep", lambda s: None)
+
+    messages = newsletters._fetch_messages("a@x.com", "pw", "News", datetime.now(timezone.utc))
+
+    assert fake.connections == 3
+    assert messages[0]["Subject"] == "Today"
+
+
+def test_fetch_messages_gives_up_after_the_last_dropped_connection(monkeypatch):
+    import imaplib
+    from datetime import datetime, timezone
+
+    fake = _FakeIMAP([imaplib.IMAP4.abort] * newsletters.IMAP_ATTEMPTS, b"")
+    monkeypatch.setattr(newsletters.imaplib, "IMAP4_SSL", fake)
+    monkeypatch.setattr(newsletters.time, "sleep", lambda s: None)
+
+    with pytest.raises(NewsletterFetchError, match="Broken pipe"):
+        newsletters._fetch_messages("a@x.com", "pw", "News", datetime.now(timezone.utc))
+    assert fake.connections == newsletters.IMAP_ATTEMPTS
+
+
+def test_fetch_messages_does_not_retry_a_rejected_login(monkeypatch):
+    import imaplib
+    from datetime import datetime, timezone
+
+    fake = _FakeIMAP([imaplib.IMAP4.error, None], b"")
+    monkeypatch.setattr(newsletters.imaplib, "IMAP4_SSL", fake)
+
+    with pytest.raises(NewsletterFetchError):
+        newsletters._fetch_messages("a@x.com", "pw", "News", datetime.now(timezone.utc))
+    assert fake.connections == 1

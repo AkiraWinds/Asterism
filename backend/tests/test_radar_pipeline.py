@@ -550,3 +550,16 @@ def test_refresh_radar_a_failed_judgment_leaves_the_other_link_free(tmp_path: Pa
     assert judged == ["Digest", "Author"]
     [item] = list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")
     assert item["url"] == "https://medium.com/p/2fed?source=profile"
+
+
+def test_refresh_radar_source_ids_limits_the_run(tmp_path: Path, monkeypatch):
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "s1", "Retry Me", "https://retry.example.com/rss", "2026-08-02T00:00:00+00:00")
+    insert_feed_source(db_path, "s2", "Done Today", "https://done.example.com/rss", "2026-08-02T00:00:00+00:00")
+    fetched = []
+    monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", lambda url: fetched.append(url) or [])
+
+    summary = refresh_radar(tmp_path, _StubProvider(), "fake-embed-key", source_ids={"s1"})
+
+    assert fetched == ["https://retry.example.com/rss"]
+    assert list(summary) == ["Retry Me"]
