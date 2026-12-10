@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.ingestion.canonical import canonical_url
 from app.schemas.analysis import AnalysisResult
 from app.schemas.chat import ChatHistory, ChatTurn, Conversation
 from app.schemas.feedback import FeedbackEntry, FeedbackHistory
@@ -494,8 +495,9 @@ def mark_feedback_promoted(data_root: Path, source_id: str, feedback_id: str) ->
 
 def list_source_urls(data_root: Path) -> set[str]:
     """URLs already in the library (meta.json's source_url, when present —
-    plain-text sources have none). Used by Radar to avoid recommending
-    something already saved."""
+    plain-text sources have none), plus each captured page's canonical URL,
+    derived from its original HTML. Used by Radar to avoid recommending
+    something already saved, even under a different link."""
     library_dir = data_root / "library"
     if not library_dir.exists():
         return set()
@@ -507,6 +509,10 @@ def list_source_urls(data_root: Path) -> set[str]:
             continue
         meta = json.loads(meta_path.read_text())
         url = meta.get("source_url")
-        if url:
-            urls.add(url)
+        if not url:
+            continue
+        urls.add(url)
+        original = source_dir / (meta.get("original_file") or "")
+        if original.suffix == ".html" and original.is_file():
+            urls.add(canonical_url(original.read_text(errors="replace"), url))
     return urls

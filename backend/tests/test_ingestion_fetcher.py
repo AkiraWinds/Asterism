@@ -11,6 +11,7 @@ from app.ingestion.fetcher import (
     LoginRequiredError,
     SsrfBlockedError,
     TooManyRedirectsError,
+    fetch_page,
     fetch_url,
 )
 
@@ -188,3 +189,16 @@ def test_fetch_url_marks_only_permanent_4xx_as_refused(mock_getaddrinfo, status,
         with pytest.raises(FetchError) as exc_info:
             fetch_url("https://example.com/x")
     assert isinstance(exc_info.value, FetchRefusedError) is refused
+
+
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_page_returns_the_url_a_redirect_lands_on(mock_getaddrinfo):
+    responses = [
+        _response(status_code=301, url="https://medium.com/p/2fed163852e9", location="/@someone/a-post-2fed163852e9"),
+        _response(status_code=200, text="<html>post</html>", url="https://medium.com/@someone/a-post-2fed163852e9"),
+    ]
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=_mock_client(responses)):
+        html, final_url = fetch_page("https://medium.com/p/2fed163852e9")
+
+    assert html == "<html>post</html>"
+    assert final_url == "https://medium.com/@someone/a-post-2fed163852e9"

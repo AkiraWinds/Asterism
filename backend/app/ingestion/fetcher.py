@@ -83,6 +83,11 @@ def _check_url_safe(url: httpx.URL) -> None:
 
 
 def fetch_url(url: str) -> str:
+    return fetch_page(url)[0]
+
+
+def fetch_page(url: str) -> tuple[str, str]:
+    """(html, final URL after redirects)."""
     next_url = httpx.URL(url)
     _check_url_safe(next_url)
 
@@ -119,4 +124,4 @@ def fetch_url(url: str) -> str:
     if response.status_code >= 400:
         raise FetchError(f"Failed to fetch URL: {response.status_code} {response.reason_phrase}")
 
-    return response.text
+    return response.text, str(response.url)
