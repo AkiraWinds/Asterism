@@ -157,7 +157,7 @@ def test_analyze_populates_concept_graph_from_digest_concepts(tmp_path: Path, mo
         }
     )
     monkeypatch.setattr("app.analysis.nodes.build_provider", lambda config, data_root: provider)
-    monkeypatch.setattr("app.routers.sources.build_provider", lambda config, data_root: provider)
+    monkeypatch.setattr("app.analysis.runner.build_provider", lambda config, data_root: provider)
     monkeypatch.setattr("app.concept_graph.pipeline.embed_text", lambda api_key, text, **_kwargs: [0.1, 0.2])
 
     response = client.post(f"/sources/{source_id}/analyze")
@@ -224,12 +224,12 @@ def test_analyze_survives_unexpected_concept_graph_exception_and_still_writes_an
         }
     )
     monkeypatch.setattr("app.analysis.nodes.build_provider", lambda config, data_root: provider)
-    monkeypatch.setattr("app.routers.sources.build_provider", lambda config, data_root: provider)
+    monkeypatch.setattr("app.analysis.runner.build_provider", lambda config, data_root: provider)
 
     def _raise(*args, **kwargs):
         raise RuntimeError("graph.db is locked")
 
-    monkeypatch.setattr("app.routers.sources.process_source_concepts", _raise)
+    monkeypatch.setattr("app.analysis.runner.process_source_concepts", _raise)
 
     response = client.post(f"/sources/{source_id}/analyze")
 
