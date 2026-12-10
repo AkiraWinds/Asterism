@@ -122,3 +122,18 @@ def test_coarse_filter_ranks_recent_item_above_older_equally_similar_item(tmp_pa
     result = coarse_filter(tmp_path / "graph.db", "fake-key", items, boost_terms=[], top_n=2)
 
     assert [i["url"] for i in result] == ["https://example.com/new", "https://example.com/old"]
+
+
+def test_filter_new_items_keeps_each_url_once_and_records_it():
+    items = [{"url": "https://example.com/a"}, {"url": "https://example.com/a"}, {"url": "https://example.com/b"}]
+    seen = set()
+    assert [i["url"] for i in filter_new_items(items, seen)] == ["https://example.com/a", "https://example.com/b"]
+    assert seen == {"https://example.com/a", "https://example.com/b"}
+    assert filter_new_items([{"url": "https://example.com/a"}], seen) == []
+
+
+def test_list_source_urls_includes_canonical_url_from_original_html(tmp_path: Path):
+    html = '<html><head><link rel="canonical" href="https://example.com/the-article"></head></html>'
+    create_source_from_url(tmp_path, "https://example.com/p/1?source=email", "Title", html, "content")
+
+    assert list_source_urls(tmp_path) == {"https://example.com/p/1?source=email", "https://example.com/the-article"}

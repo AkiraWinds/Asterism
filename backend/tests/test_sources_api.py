@@ -32,6 +32,7 @@ def test_create_and_get_source(tmp_path: Path, monkeypatch):
     get_response = client.get(f"/sources/{created['id']}")
     assert get_response.status_code == 200
     assert get_response.json()["content"].strip() == "Body"
+    assert get_response.json()["source_url"] is None
 
 
 def test_list_sources(tmp_path: Path, monkeypatch):
@@ -46,7 +47,9 @@ def test_list_sources(tmp_path: Path, monkeypatch):
     assert titles == {"One", "Two"}
 
 
-def test_create_source_pasting_same_text_twice_returns_existing_source(tmp_path: Path, monkeypatch):
+def test_create_source_pasting_same_text_twice_returns_existing_source(
+    tmp_path: Path, monkeypatch, background_analysis_calls
+):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
 
     first = client.post("/sources", json={"title": "Note", "content": "Same body"}).json()
@@ -57,6 +60,8 @@ def test_create_source_pasting_same_text_twice_returns_existing_source(tmp_path:
 
     # No second directory should have been created under library/.
     assert len(list((tmp_path / "library").iterdir())) == 1
+    # Analysis is scheduled once, for the new source only, not the duplicate.
+    assert background_analysis_calls == [first["id"]]
 
 
 def test_concurrent_create_source_with_whitespace_differing_content_serializes_correctly(
@@ -124,6 +129,8 @@ def test_create_source_from_url_twice_returns_existing_source_without_refetching
     # The duplicate check runs before fetch_url, so a re-posted URL never
     # triggers a second fetch.
     assert fetch_calls["n"] == 1
+    # The reader links back to the original page.
+    assert client.get(f"/sources/{first['id']}").json()["source_url"] == "https://example.com/article"
 
 
 def test_concurrent_create_source_from_url_does_not_produce_duplicate_directories(tmp_path: Path, monkeypatch):
@@ -220,7 +227,7 @@ def test_delete_source_cleans_up_graph_provenance(tmp_path: Path, monkeypatch):
     assert get_concept_provenance(db_path, "c_1") == []
 
 
-def test_create_source_from_url_success(tmp_path: Path, monkeypatch):
+def test_create_source_from_url_success(tmp_path: Path, monkeypatch, background_analysis_calls):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
     monkeypatch.setattr(
         "app.routers.sources.fetch_url",
@@ -234,6 +241,7 @@ def test_create_source_from_url_success(tmp_path: Path, monkeypatch):
     body = response.json()
     assert body["title"] == "Fetched Title"
     assert body["content"].strip() == "Extracted body"
+    assert background_analysis_calls == [body["id"]]
 
 
 def test_create_source_from_url_login_required_returns_400(tmp_path: Path, monkeypatch):
@@ -586,3 +594,14 @@ def test_get_source_preview_404s_for_missing_source(tmp_path, monkeypatch):
     response = client.get("/sources/does-not-exist/preview")
 
     assert response.status_code == 404
+
+
+def test_create_source_from_url_stores_tidied_content(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr("app.routers.sources.fetch_url", lambda url: "<html><title>T</title></html>")
+    monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Loading slides…\n\nBody")
+    monkeypatch.setattr("app.routers.sources.tidy_content", lambda content, title, data_root: "Body")
+
+    created = client.post("/sources", json={"url": "https://example.com/tidy"}).json()
+
+    assert client.get(f"/sources/{created['id']}").json()["content"].strip() == "Body"

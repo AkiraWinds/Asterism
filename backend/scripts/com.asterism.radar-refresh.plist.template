@@ -15,6 +15,11 @@
     <dict>
         <key>ASTERISM_DATA_ROOT</key>
         <string>__ASTERISM_DATA_ROOT__</string>
+        <!-- launchd doesn't source your shell profile: without an explicit
+             PATH a CLI provider (cli_claude/cli_codex) can't find its binary
+             and every scheduled run fails. -->
+        <key>PATH</key>
+        <string>__PATH__</string>
     </dict>
 
     <!-- Runs once daily at 08:00. launchd (unlike cron) fires missed runs on

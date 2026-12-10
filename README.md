@@ -54,7 +54,7 @@ Everything in [What ships today](#what-ships-today) is what actually exists righ
 
 ### Capture, triage, and cross-check
 
-- **Capture** — paste a URL or raw text and Asterism fetches, extracts, and stores it (`trafilatura`, with an AI fallback for thin extractions). Long pages go to the AI fallback in ordered chunks rather than being truncated, so nothing past the first ~120K characters gets dropped.
+- **Capture** — paste a URL or raw text and Asterism fetches, extracts, and stores it (`trafilatura`, with an AI fallback for thin extractions). Long pages go to the AI fallback in ordered chunks rather than being truncated, so nothing past the first ~120K characters gets dropped. A saved page then gets one AI tidy pass: the model picks page-chrome lines near the start and end to drop (event labels, "Loading…", button text, the repeated title) and folds the byline into one line. It only deletes lines, never rewrites the article.
 - **Triage Card** — every source gets a read-time estimate, a density/novelty read, and a deep-read/skim/skip recommendation before you commit to reading it.
 - **Digest, Critique, Claims** — a LangGraph fan-out/fan-in pipeline pulls a summary, hidden assumptions, and atomic, source-quote-anchored claims out of the content, each field independently retryable.
 - **Source-to-source connections** — claims are checked against your existing library for what they support, repeat, or contradict.
@@ -65,7 +65,7 @@ Every verdict is advisory and every analysis field is editable — the reader st
 
 The frontend is organized as **Library · Radar · Graph · Wiki**, with search and a global font-size control (A−/A+) in the nav bar:
 
-- **Library** (`/`) — the workspace: your sources on the left, the reader with a compact triage strip and analysis tabs in the middle, chat on the right (resizable panels).
+- **Library** (`/`) — the workspace: your sources on the left, the reader in the middle (one centered reading column with a link back to the original page, a compact triage strip and analysis tabs), chat on the right (resizable panels). New sources (pasted, or added from Radar) start analyzing in the background the moment they are added, so the article is readable right away and the analysis tabs fill in when it finishes.
 - **Radar** (`/radar`) — recommended reading, feed sources, and boost topics (see below).
 - **Graph** (`/graph`) — the concept graph as a constellation canvas or an A–Z list, with search, a review card for queued merges, and a detail panel for the selected concept.
 - **Wiki** (`/wiki`, `/wiki/{slug}`) — the compiled wiki as a reader: A–Z index, article, and a right rail of sources and related concepts.
@@ -83,15 +83,21 @@ Per-source streaming chat (SSE), with multiple named conversations per source an
 
 ### Radar — proactive content discovery
 
-A daily-refreshable feed of RSS-sourced recommendations, ranked by relevance (concept-graph embedding similarity + LLM judgment against your saved boost topics) and quality (judged from full article text, not a hardcoded per-source trust score) — kept as two separate scores, never averaged. One click adds an item straight into your library; dismiss drops it. Feed sources and boost topics are fully user-editable (add/delete), seeded with a couple of defaults on first run.
+A daily-refreshable feed of RSS-sourced recommendations, ranked by relevance (concept-graph embedding similarity + LLM judgment against your saved boost topics) and quality (judged from full article text, not a hardcoded per-source trust score) — kept as two separate scores, never averaged. One click adds an item straight into your library (if the site refuses the fetch, e.g. it blocks automated requests or needs a login, the feed's excerpt is saved instead, marked as excerpt-only with a link to the original; a timeout or server error leaves the item to retry); dismiss drops it. Feed sources and boost topics are fully user-editable (add/delete), seeded with a couple of defaults on first run.
 
 Refresh manually from the Radar page: the refresh runs in the background and shows live progress — the current phase (fetching, filtering, judging, saving) and a time estimate based on your recent runs — so you can leave the page and come back. Or schedule it via launchd (macOS):
 
 ```bash
 cp backend/scripts/com.asterism.radar-refresh.plist.template ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
 # Edit the copy: replace __PYTHON_BIN__ (e.g. `which python3` inside your uv venv),
-# __REPO_ROOT__, __ASTERISM_DATA_ROOT__, and __HOME__ with your actual paths.
+# __REPO_ROOT__, __ASTERISM_DATA_ROOT__, __HOME__, and __PATH__ with your actual
+# values. __PATH__ must include `dirname $(which claude)` (or `codex`) on a CLI
+# provider: launchd doesn't source your shell profile, so without it every run fails.
 launchctl load ~/Library/LaunchAgents/com.asterism.radar-refresh.plist
+
+# Verify it's registered, then check the log after the next 08:00:
+launchctl list com.asterism.radar-refresh
+tail ~/Library/Logs/asterism-radar-refresh.log
 ```
 
 Runs once daily (default 08:00, edit `StartCalendarInterval` in the plist to change it). Unlike cron, launchd fires a missed run on next wake if the machine was asleep at the scheduled time. Output/errors land in `~/Library/Logs/asterism-radar-refresh.log`. The same template pattern can be copied for `backend/scripts/wiki_compile.py`.

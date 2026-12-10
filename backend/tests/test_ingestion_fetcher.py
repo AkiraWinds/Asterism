@@ -6,10 +6,12 @@ import pytest
 from app.ingestion.fetcher import (
     FetchBlockedError,
     FetchError,
+    FetchRefusedError,
     FetchTimeoutError,
     LoginRequiredError,
     SsrfBlockedError,
     TooManyRedirectsError,
+    fetch_page,
     fetch_url,
 )
 
@@ -174,3 +176,29 @@ def test_fetch_url_raises_fetch_error_on_dns_failure():
             with pytest.raises(FetchError):
                 fetch_url("https://does-not-resolve.invalid/")
     mock_ctor.assert_not_called()
+
+
+@pytest.mark.parametrize("status,refused", [(404, True), (410, True), (429, False), (408, False), (500, False), (503, False)])
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_url_marks_only_permanent_4xx_as_refused(mock_getaddrinfo, status, refused):
+    response = MagicMock(status_code=status, text="")
+    response.url = httpx.URL("https://example.com/x")
+    response.has_redirect_location = False
+    response.reason_phrase = "Reason"
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=_mock_client([response])):
+        with pytest.raises(FetchError) as exc_info:
+            fetch_url("https://example.com/x")
+    assert isinstance(exc_info.value, FetchRefusedError) is refused
+
+
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_page_returns_the_url_a_redirect_lands_on(mock_getaddrinfo):
+    responses = [
+        _response(status_code=301, url="https://medium.com/p/2fed163852e9", location="/@someone/a-post-2fed163852e9"),
+        _response(status_code=200, text="<html>post</html>", url="https://medium.com/@someone/a-post-2fed163852e9"),
+    ]
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=_mock_client(responses)):
+        html, final_url = fetch_page("https://medium.com/p/2fed163852e9")
+
+    assert html == "<html>post</html>"
+    assert final_url == "https://medium.com/@someone/a-post-2fed163852e9"

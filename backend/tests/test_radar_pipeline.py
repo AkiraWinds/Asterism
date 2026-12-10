@@ -44,7 +44,7 @@ def test_refresh_radar_happy_path(tmp_path: Path, monkeypatch):
             [{**i, "_coarse_score": 0.9} for i in items], []
         ),
     )
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>full article body</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>full article body</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "full article body")
     monkeypatch.setattr(
         "app.radar.pipeline.judge_item",
@@ -149,7 +149,7 @@ def test_refresh_radar_calls_coarse_filter_once_per_run_not_per_source(tmp_path:
     monkeypatch.setattr("app.radar.pipeline.fetch_feed_items", _fetch)
     monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
     monkeypatch.setattr("app.radar.pipeline.coarse_filter", _coarse_filter)
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>full article body</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>full article body</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "full article body")
     monkeypatch.setattr(
         "app.radar.pipeline.judge_item",
@@ -177,7 +177,7 @@ def test_refresh_radar_skips_items_below_relevance_floor(tmp_path: Path, monkeyp
         "app.radar.pipeline.coarse_filter",
         lambda graph_db_path, api_key, items, boost_terms, top_n=20, **_kwargs: ([{**i, "_coarse_score": 0.0} for i in items], []),
     )
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>full article body</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>full article body</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "full article body")
     monkeypatch.setattr(
         "app.radar.pipeline.judge_item",
@@ -206,7 +206,7 @@ def test_refresh_radar_persists_below_floor_items_as_rejected(tmp_path: Path, mo
         "app.radar.pipeline.coarse_filter",
         lambda graph_db_path, api_key, items, boost_terms, top_n=20, **_kwargs: ([{**i, "_coarse_score": 0.0} for i in items], []),
     )
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>full article body</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>full article body</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "full article body")
     monkeypatch.setattr(
         "app.radar.pipeline.judge_item",
@@ -246,7 +246,7 @@ def test_refresh_radar_persists_per_item_judge_failures_as_rejected(tmp_path: Pa
     def _fetch_url(url):
         raise RuntimeError("This site blocks automated requests.")
 
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", _fetch_url)
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", _fetch_url)
 
     summary = refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
 
@@ -283,7 +283,7 @@ def test_refresh_radar_judge_provider_missing_error_isolated_to_source(tmp_path:
         "app.radar.pipeline.coarse_filter",
         lambda graph_db_path, api_key, items, boost_terms, top_n=20, **_kwargs: ([{**i, "_coarse_score": 0.9} for i in items], []),
     )
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>full article body</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>full article body</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "full article body")
     monkeypatch.setattr("app.radar.pipeline.judge_item", _judge_item)
 
@@ -323,7 +323,7 @@ def test_refresh_radar_judges_excerpt_when_article_fetch_fails(tmp_path: Path, m
     def _fetch_url(url):
         raise RuntimeError("403 Forbidden")
 
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", _fetch_url)
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", _fetch_url)
 
     summary = refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
 
@@ -336,7 +336,7 @@ def test_refresh_radar_judges_excerpt_when_article_fetch_fails(tmp_path: Path, m
 def test_refresh_radar_judges_excerpt_when_page_is_a_teaser(tmp_path: Path, monkeypatch):
     judged = []
     _excerpt_setup(tmp_path, monkeypatch, judged)
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>Subscribe</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>Subscribe</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "Subscribe to read.")
 
     refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
@@ -348,7 +348,7 @@ def test_refresh_radar_judges_full_text_when_page_opens(tmp_path: Path, monkeypa
     judged = []
     db_path = _excerpt_setup(tmp_path, monkeypatch, judged)
     full = "Full article body. " * 20
-    monkeypatch.setattr("app.radar.pipeline.fetch_url", lambda url: "<html>...</html>")
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: ("<html>...</html>", url))
     monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: full)
 
     refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
@@ -439,3 +439,114 @@ def test_refresh_radar_advances_last_fetched_at_once_items_reach_ranking(tmp_pat
     refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
 
     assert _last_fetched_at(db_path, "s1") > "2026-12-01T08:00:00+00:00"
+
+
+def _two_newsletters_one_article(tmp_path: Path, monkeypatch, judged: list, coarse_inputs: list):
+    """The case that prompted canonical dedup: two newsletters link one Medium
+    post under different URLs (a full slug link and a /p/<id> short link, each
+    with its own tracking query)."""
+    db_path = _setup(tmp_path)
+    insert_feed_source(db_path, "g1", "Digest", "https://digest.example.com/rss", "2026-08-02T00:00:00+00:00")
+    insert_feed_source(db_path, "g2", "Author", "https://author.example.com/rss", "2026-08-02T00:00:00+00:00")
+    links = {
+        "https://digest.example.com/rss": "https://medium.com/@yi/a-post-2fed?source=digest",
+        "https://author.example.com/rss": "https://medium.com/p/2fed?source=profile",
+    }
+    monkeypatch.setattr(
+        "app.radar.pipeline.fetch_feed_items",
+        lambda url: [{"url": links[url], "title": "A Post", "summary": "About agents.", "published_at": None}],
+    )
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: set())
+
+    def _coarse_filter(graph_db_path, api_key, items, boost_terms, top_n=20, **_kwargs):
+        coarse_inputs.extend(items)
+        return [{**i, "_coarse_score": 0.9} for i in items], []
+
+    monkeypatch.setattr("app.radar.pipeline.coarse_filter", _coarse_filter)
+    page = '<html><head><link rel="canonical" href="https://medium.com/@yi/a-post-2fed"></head></html>'
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: (page, url))
+    monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "full article body")
+
+    def _judge_item(provider, text, source_name, terms):
+        judged.append(source_name)
+        return {"relevance_score": 0.9, "quality_score": 0.5, "reasoning": "On topic."}
+
+    monkeypatch.setattr("app.radar.pipeline.judge_item", _judge_item)
+    return db_path
+
+
+def test_refresh_radar_judges_one_article_once_across_different_links(tmp_path: Path, monkeypatch):
+    from app.radar_store.store import list_all_radar_item_urls
+
+    judged, coarse_inputs = [], []
+    db_path = _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+
+    summary = refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert judged == ["Digest"]
+    assert summary["Author"]["new"] == 0
+    [item] = list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")
+    assert item["url"] == "https://medium.com/@yi/a-post-2fed?source=digest"
+    # Both links and the canonical URL are remembered, so neither is fetched again.
+    assert list_all_radar_item_urls(db_path) == {
+        "https://medium.com/@yi/a-post-2fed?source=digest",
+        "https://medium.com/p/2fed?source=profile",
+        "https://medium.com/@yi/a-post-2fed",
+    }
+
+
+def test_refresh_radar_skips_an_article_already_in_the_library_under_another_link(tmp_path: Path, monkeypatch):
+    judged, coarse_inputs = [], []
+    db_path = _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+    monkeypatch.setattr("app.radar.pipeline.list_source_urls", lambda data_root: {"https://medium.com/@yi/a-post-2fed"})
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert judged == []
+    assert list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00") == []
+
+
+def test_refresh_radar_embeds_a_link_two_sources_share_only_once(tmp_path: Path, monkeypatch):
+    judged, coarse_inputs = [], []
+    _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+    monkeypatch.setattr(
+        "app.radar.pipeline.fetch_feed_items",
+        lambda url: [{"url": "https://example.com/same", "title": "Same", "summary": "", "published_at": None}],
+    )
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert [i["url"] for i in coarse_inputs] == ["https://example.com/same"]
+    assert len(judged) == 1
+
+
+def test_refresh_radar_does_not_dedupe_two_articles_behind_the_same_wall(tmp_path: Path, monkeypatch):
+    judged, coarse_inputs = [], []
+    db_path = _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+    wall = '<html><head><link rel="canonical" href="https://consent.example.com/consent"></head></html>'
+    monkeypatch.setattr("app.radar.pipeline.fetch_page", lambda url: (wall, "https://consent.example.com/consent"))
+    monkeypatch.setattr("app.radar.pipeline.extract_content", lambda html, url, data_root: "Accept")
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert sorted(judged) == ["Author", "Digest"]
+    assert len(list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")) == 2
+
+
+def test_refresh_radar_a_failed_judgment_leaves_the_other_link_free(tmp_path: Path, monkeypatch):
+    judged, coarse_inputs = [], []
+    db_path = _two_newsletters_one_article(tmp_path, monkeypatch, judged, coarse_inputs)
+
+    def _judge_item(provider, text, source_name, terms):
+        judged.append(source_name)
+        if len(judged) == 1:
+            raise RuntimeError("model returned garbage")
+        return {"relevance_score": 0.9, "quality_score": 0.5, "reasoning": "On topic."}
+
+    monkeypatch.setattr("app.radar.pipeline.judge_item", _judge_item)
+
+    refresh_radar(tmp_path, _StubProvider(), "fake-embed-key")
+
+    assert judged == ["Digest", "Author"]
+    [item] = list_new_radar_items(db_path, cutoff_iso="2020-01-01T00:00:00+00:00")
+    assert item["url"] == "https://medium.com/p/2fed?source=profile"

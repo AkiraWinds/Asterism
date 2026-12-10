@@ -5,16 +5,20 @@ docs/superpowers/specs/2026-08-02-radar-content-discovery-design.md.
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 
+from app.analysis.runner import analyze_in_background
 from app.core.config import get_data_root
 from app.ingestion.extractor import extract_content
-from app.ingestion.fetcher import FetchError, fetch_url
+from app.ingestion.tidy import tidy_content
+from app.ingestion.fetcher import FetchError, FetchRefusedError, fetch_url
 from app.ingestion.title import extract_title
 from app.providers.base import ProviderError
 from app.providers.factory import build_provider
+from app.radar.fetcher import plain_text
 from app.radar.pipeline import refresh_radar
 from app.radar.refresh_job import RadarRefreshJob
 from app.radar_store.store import (
@@ -36,7 +40,7 @@ from app.radar_store.store import (
     update_radar_item_status,
 )
 from app.repositories.config_repository import ConfigError, load_config, load_embeddings_api_key, load_embeddings_model
-from app.repositories.source_repository import create_source_from_url
+from app.repositories.source_repository import SourceRecord, create_source, create_source_from_url
 from app.schemas.radar import (
     BoostTopic,
     BoostTopicCreateRequest,
@@ -188,6 +192,30 @@ def get_radar_items_endpoint() -> RadarItemList:
     return RadarItemList(items=[RadarItem(**i) for i in list_new_radar_items(db_path, cutoff)])
 
 
+EXCERPT_ONLY_NOTE = "Saved from the feed's excerpt: the full article couldn't be fetched"
+
+
+def _add_to_library(data_root: Path, item: dict) -> SourceRecord:
+    """Save a Radar item as a library source: the full page when it can be
+    fetched, otherwise, when the site refuses outright (bot wall, login wall,
+    other 4xx), the excerpt the feed or newsletter gave for it, which was
+    good enough to judge it by (see _article_text in app/radar/pipeline.py).
+    Transient failures (5xx, timeouts, network errors) still raise so the
+    item stays retryable instead of being kept as a teaser for good."""
+    try:
+        html = fetch_url(item["url"])
+    except FetchRefusedError as exc:
+        # Older rows may still hold a feed's HTML summary.
+        excerpt = plain_text(item["summary"])
+        if not excerpt:
+            raise
+        content = f"{excerpt}\n\n_{EXCERPT_ONLY_NOTE} ({exc.message.rstrip('.')}). Original: {item['url']}_"
+        return create_source(data_root, item["title"], content, source_url=item["url"])
+    title = extract_title(html, item["url"]) or item["title"]
+    content = tidy_content(extract_content(html, item["url"], data_root), title, data_root)
+    return create_source_from_url(data_root, item["url"], title, html, content)
+
+
 @router.post("/items/{item_id}/add")
 def post_add_item_endpoint(item_id: str):
     db_path = _ensure_db()
@@ -201,12 +229,9 @@ def post_add_item_endpoint(item_id: str):
             detail="Radar item is already being added, has been added, or is no longer available",
         )
 
-    data_root = get_data_root()
     try:
-        html = fetch_url(item["url"])
-        title = extract_title(html, item["url"]) or item["title"]
-        content = extract_content(html, item["url"], data_root)
-        record = create_source_from_url(data_root, item["url"], title, html, content)
+        data_root = get_data_root()
+        record = _add_to_library(data_root, item)
     except (FetchError, ConfigError, ProviderError, OSError) as exc:
         # Claim succeeded but the add itself failed — roll back to 'new' so
         # the item is still visible in GET /radar and safely retryable,
@@ -226,6 +251,11 @@ def post_add_item_endpoint(item_id: str):
         raise
 
     update_radar_item_status(db_path, item_id, status="added", added_source_id=record.id)
+    # Analyze on ingest (queued, one at a time), so the article is ready
+    # to read (with analysis done or under way) when the user opens it.
+    # Excerpt-only saves are analyzed too: same as opening one always did,
+    # and a short excerpt costs few tokens.
+    analyze_in_background(data_root, record.id)
     return {"id": record.id, "title": record.title}
 
 

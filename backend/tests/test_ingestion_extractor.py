@@ -298,3 +298,19 @@ def test_extract_content_skips_chunks_without_content_on_a_long_page(tmp_path: P
 
     assert result.startswith("# First\n\nmore")
     assert "NO_CONTENT_FOUND" not in result
+
+
+def test_extract_content_keeps_space_after_bold_label_in_list_item(tmp_path: Path):
+    # trafilatura <2.4 stripped the whitespace after an inline <strong> inside a list item,
+    # emitting `**Label:**Text`. CommonMark can't close `**` when it follows punctuation and
+    # precedes a letter, so the reader showed literal asterisks.
+    paragraph = " ".join(f"This is sentence number {i} in a long article body." for i in range(1, 40))
+    html = (
+        "<html><head><title>Rich Article</title></head><body><article><h1>A Real Article Title</h1>"
+        f"<p>{paragraph}</p><ul><li><strong>Practice and coaching:</strong> A system can hear emphasis.</li></ul>"
+        "</article></body></html>"
+    )
+    with patch("app.ingestion.extractor.build_provider"):
+        result = extract_content(html, "https://example.com/rich", tmp_path)
+
+    assert "**Practice and coaching:** A system" in result

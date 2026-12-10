@@ -45,7 +45,15 @@ def _recency_weight(published_at: str | None, *, now: datetime | None = None) ->
 
 
 def filter_new_items(items: list[dict], seen_urls: set[str]) -> list[dict]:
-    return [item for item in items if item["url"] not in seen_urls]
+    """Items whose URL isn't in seen_urls, each URL once. Adds the URLs it
+    lets through to seen_urls, so a link that two sources (or one newsletter
+    twice) carry in the same run is embedded and judged only once."""
+    new = []
+    for item in items:
+        if item["url"] not in seen_urls:
+            seen_urls.add(item["url"])
+            new.append(item)
+    return new
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:

@@ -19,11 +19,17 @@ class FetchError(Exception):
         self.message = message
 
 
-class LoginRequiredError(FetchError):
+class FetchRefusedError(FetchError):
+    """The site answered and said no (a 4xx other than timeout/rate limit, or
+    a known login wall): unlike a 5xx, timeout or network error, retrying
+    won't change the answer."""
+
+
+class LoginRequiredError(FetchRefusedError):
     pass
 
 
-class FetchBlockedError(FetchError):
+class FetchBlockedError(FetchRefusedError):
     pass
 
 
@@ -77,6 +83,11 @@ def _check_url_safe(url: httpx.URL) -> None:
 
 
 def fetch_url(url: str) -> str:
+    return fetch_page(url)[0]
+
+
+def fetch_page(url: str) -> tuple[str, str]:
+    """(html, final URL after redirects)."""
     next_url = httpx.URL(url)
     _check_url_safe(next_url)
 
@@ -108,7 +119,9 @@ def fetch_url(url: str) -> str:
 
     if response.status_code == 403:
         raise FetchBlockedError("This site blocks automated requests.")
+    if 400 <= response.status_code < 500 and response.status_code not in (408, 429):
+        raise FetchRefusedError(f"Failed to fetch URL: {response.status_code} {response.reason_phrase}")
     if response.status_code >= 400:
         raise FetchError(f"Failed to fetch URL: {response.status_code} {response.reason_phrase}")
 
-    return response.text
+    return response.text, str(response.url)

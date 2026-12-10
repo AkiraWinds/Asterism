@@ -123,3 +123,31 @@ def test_release_radar_item_resets_adding_to_new(tmp_path: Path):
     release_radar_item(db_path, "i1")
 
     assert get_radar_item(db_path, "i1")["status"] == "new"
+
+
+def test_init_db_adds_canonical_url_to_an_existing_radar_db(tmp_path: Path):
+    import sqlite3
+
+    db_path = radar_db_path(tmp_path)
+    db_path.parent.mkdir(parents=True)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "CREATE TABLE radar_items (id TEXT PRIMARY KEY, source_id TEXT NOT NULL, url TEXT NOT NULL UNIQUE, "
+            "title TEXT NOT NULL, summary TEXT NOT NULL, published_at TEXT NULL, relevance_score REAL NOT NULL, "
+            "quality_score REAL NOT NULL, reasoning TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', "
+            "added_source_id TEXT NULL, created_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO radar_items VALUES ('old', 's1', 'https://example.com/old', 'T', '', NULL, 0.5, 0.5, 'r', 'new', NULL, '2026-01-01')"
+        )
+
+    init_db(db_path)
+    insert_radar_item(
+        db_path, item_id="i2", source_id="s1", url="https://example.com/p/2?source=email", title="T2", summary="",
+        published_at=None, relevance_score=0.5, quality_score=0.5, reasoning="r", created_at="2026-01-02",
+        canonical_url="https://example.com/two",
+    )
+
+    assert list_all_radar_item_urls(db_path) == {
+        "https://example.com/old", "https://example.com/p/2?source=email", "https://example.com/two",
+    }
