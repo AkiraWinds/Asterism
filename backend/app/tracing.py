@@ -12,9 +12,20 @@ automatically. Functions that take a Provider, AgentConfig or API key must use
 `capture_input=False` — auto-captured args would serialize those secrets.
 """
 
+import logging
+import os
+
 from langfuse import get_client
 
 LLM_GENERATION = "llm-completion"
+
+# A disabled client is never registered, so every get_client()/@observe builds
+# a fresh one that warns about the missing keys, and every update_current_*
+# warns about having no active span: dozens of lines per analysis. Every entry
+# point (app.main via the routers, the scripts via build_provider) imports the
+# provider modules, which import this one, before any traced call runs.
+if not (os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY")):
+    logging.getLogger("langfuse").setLevel(logging.ERROR)
 
 
 def record_llm_input(prompt: str, model: str | None = None, **metadata) -> None:
