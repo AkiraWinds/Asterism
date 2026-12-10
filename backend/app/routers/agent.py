@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from langfuse import observe
 
 from app.core.config import get_data_root
 from app.providers.base import (
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/agent", tags=["agent"])
 
 
 @router.post("/complete", response_model=AgentCompleteResponse)
+@observe(name="agent-complete")
 def complete_endpoint(payload: AgentCompleteRequest):
     data_root = get_data_root()
 

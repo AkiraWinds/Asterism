@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 import trafilatura
+from langfuse import get_client, observe
 from lxml import etree
 from lxml import html as lxml_html
 
@@ -195,7 +196,9 @@ def _resolve_relative_urls(markdown: str, base_url: str) -> str:
     return _MARKDOWN_LINK_TARGET_RE.sub(_replace, markdown)
 
 
+@observe(name="extract-content", capture_input=False)
 def extract_content(html: str, url: str, data_root: Path) -> str:
+    get_client().update_current_span(input={"url": url})
     extracted = trafilatura.extract(
         html,
         url=url,

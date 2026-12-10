@@ -1,5 +1,6 @@
 """Parallel analysis node functions for triage, digest, critique, and claims extraction."""
 
+from langfuse import observe
 from pydantic import ValidationError
 
 from app.analysis.parsing import NodeOutputError, extract_json
@@ -37,6 +38,7 @@ def _complete_with_retry(state: AnalysisState, prompt: str) -> dict:
     raise NodeOutputError(last_error)
 
 
+@observe(name="triage-source", capture_input=False)
 def run_triage(state: AnalysisState) -> dict:
     """Extract triage metadata (score, action, read time, etc.) from content."""
     # Skip if already populated
@@ -51,6 +53,7 @@ def run_triage(state: AnalysisState) -> dict:
     return {"triage": triage, "triage_error": None}
 
 
+@observe(name="digest-source", capture_input=False)
 def run_digest(state: AnalysisState) -> dict:
     """Extract summary, highlights, and concepts from content."""
     # Skip if already populated
@@ -76,6 +79,7 @@ def run_digest(state: AnalysisState) -> dict:
     return {"digest": digest, "digest_error": None}
 
 
+@observe(name="critique-source", capture_input=False)
 def run_critique(state: AnalysisState) -> dict:
     """Extract critique analysis (assumptions, issues, verification needs, bias) from content."""
     # Skip if already populated
@@ -90,6 +94,7 @@ def run_critique(state: AnalysisState) -> dict:
     return {"critique": critique, "critique_error": None}
 
 
+@observe(name="extract-claims", capture_input=False)
 def run_claims(state: AnalysisState) -> dict:
     """Extract factual claims from content."""
     # Skip if already populated

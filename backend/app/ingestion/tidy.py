@@ -18,6 +18,8 @@ background analysis step would remove that.
 import logging
 from pathlib import Path
 
+from langfuse import get_client, observe
+
 from app.analysis.parsing import extract_json
 from app.providers.factory import build_provider
 from app.repositories.config_repository import load_config
@@ -44,7 +46,9 @@ TIDY_PROMPT_TEMPLATE = (
 )
 
 
+@observe(name="tidy-content", capture_input=False)
 def tidy_content(content: str, title: str, data_root: Path) -> str:
+    get_client().update_current_span(input={"title": title})
     lines = content.split("\n")
     shown = sorted(set(range(min(EDGE_LINES, len(lines)))) | set(range(max(0, len(lines) - EDGE_LINES), len(lines))))
     numbered = "\n".join(f"{i}: {lines[i]}" for i in shown if lines[i].strip())

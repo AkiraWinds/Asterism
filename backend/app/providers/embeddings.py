@@ -4,7 +4,7 @@ capability, so this always uses OpenAI regardless of the configured chat
 provider — see docs/superpowers/specs/2026-07-30-knowledge-graph-phase6b-design.md).
 """
 
-import openai
+from langfuse.openai import openai  # drop-in: traces each call as an embedding observation
 
 from app.providers.base import ProviderConfigError, ProviderError
 from app.repositories.config_repository import DEFAULT_EMBEDDINGS_MODEL
@@ -25,7 +25,7 @@ def embed_text(api_key: str, text: str, model: str = DEFAULT_EMBEDDINGS_MODEL) -
     client = openai.OpenAI(api_key=api_key)
 
     try:
-        response = client.embeddings.create(model=model, input=text)
+        response = client.embeddings.create(model=model, input=text, name="embed-text")
     except openai.AuthenticationError as exc:
         raise ProviderConfigError(str(exc)) from exc
     except openai.APIError as exc:

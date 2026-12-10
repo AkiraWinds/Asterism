@@ -10,6 +10,7 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
+from langfuse import get_client, observe
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from app.concept_graph.pipeline import process_source_concepts
@@ -48,6 +49,7 @@ def load_llm_and_embeddings(data_root: Path):
     return build_provider(config, data_root), embeddings_api_key, brave_api_key, embeddings_model
 
 
+@observe(name="analyze-source", capture_input=False)
 def analyze_source(data_root: Path, record: SourceRecord) -> AnalysisResult:
     """Analyze `record` and persist the result. Raises ConfigError,
     ProviderMissingError or ProviderConfigError for setup problems no retry
@@ -57,6 +59,7 @@ def analyze_source(data_root: Path, record: SourceRecord) -> AnalysisResult:
     A caller that finds a run already in flight gets that run's result, even
     if it meant to retry errored fields: retrying again is one more click,
     while a second concurrent run would pay twice for the same fields."""
+    get_client().update_current_span(input={"source_id": record.id})
     lock = _lock_for(data_root, record.id)
     if not lock.acquire(blocking=False):
         # Another run for this source is in flight (typically the
