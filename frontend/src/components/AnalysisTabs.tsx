@@ -46,7 +46,7 @@ export function AnalysisTabs({
       {/* One reading column for every tab; no card box around the article. */}
       <div className="mt-8">
         {active === "reader" && (
-          <div className="prose prose-paper max-w-none">
+          <div className="prose prose-paper prose-reader max-w-none">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{withoutRepeatedTitle(content, title)}</ReactMarkdown>
           </div>
         )}
