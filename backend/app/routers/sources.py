@@ -7,6 +7,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -221,12 +222,13 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
 
     # Two links to one article (a newsletter's short link and the full one, each with its
     # own tracking query) pass the raw-URL check above, so check again on the page's
-    # canonical URL: after the fetch, before the expensive extraction. The title must match
-    # too, or a login/consent wall that many articles redirect to (one shared canonical)
-    # would make each later article a "duplicate" of the first.
-    existing = find_source_by_canonical_url(data_root, canonical_url(html, final_url), title)
-    if existing is not None:
-        return _duplicate_response(data_root, existing)
+    # canonical URL: after the fetch, before the expensive extraction. Skipped when the fetch
+    # ended on another host: that is usually a login/consent wall many articles redirect to,
+    # whose one shared canonical would make each later article a "duplicate" of the first.
+    if urlsplit(final_url).hostname == urlsplit(payload.url).hostname:
+        existing = find_source_by_canonical_url(data_root, canonical_url(html, final_url))
+        if existing is not None:
+            return _duplicate_response(data_root, existing)
 
     try:
         content = extract_content(html, payload.url, data_root)

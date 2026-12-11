@@ -551,11 +551,9 @@ def _saved_canonical_url(source_dir: Path, meta: dict) -> str | None:
     return canonical_url(original.read_text(errors="replace"), meta["source_url"])
 
 
-def find_source_by_canonical_url(data_root: Path, url: str, title: str) -> SourceRecord | None:
-    """The saved page whose canonical URL is `url` and title is `title`: the
-    same article as a page just fetched through a different link (see
-    canonical_url). The title guards against a wall page many articles share
-    one canonical URL with. Sources still
+def find_source_by_canonical_url(data_root: Path, url: str) -> SourceRecord | None:
+    """The saved page whose canonical URL is `url`: the same article as a page
+    just fetched through a different link (see canonical_url). Sources still
     mid-ingestion and paywall previews are skipped, as in find_duplicate_source."""
     library_dir = data_root / "library"
     if not library_dir.exists():
@@ -567,6 +565,6 @@ def find_source_by_canonical_url(data_root: Path, url: str, title: str) -> Sourc
         meta = json.loads(meta_path.read_text())
         if _saved_canonical_url(source_dir, meta) == url:
             record = get_source(data_root, meta["id"])
-            if record is not None and record.title == title and not record.preview_only:
+            if record is not None and not record.preview_only:
                 return record
     return None

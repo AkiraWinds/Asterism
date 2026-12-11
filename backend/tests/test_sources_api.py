@@ -649,13 +649,13 @@ def test_paywall_preview_is_flagged_and_does_not_block_capturing_the_full_articl
     assert client.get(f"/sources/{full['id']}").json()["preview_only"] is False
 
 
-def test_articles_behind_one_shared_wall_page_are_not_duplicates_of_each_other(tmp_path: Path, monkeypatch):
+def test_articles_redirected_to_one_wall_on_another_host_are_not_duplicates_of_each_other(
+    tmp_path: Path, monkeypatch
+):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    titles = iter(["First article", "Second article"])
-    _patch_fetch(
-        monkeypatch,
-        lambda url: f'<html><head><title>{next(titles)}</title>'
-        '<link rel="canonical" href="https://example.com/login"></head><body>Sign in</body></html>',
+    wall = '<html><head><title>Sign in</title><link rel="canonical" href="https://consent.example.com/"></head></html>'
+    monkeypatch.setattr(
+        "app.routers.sources.fetch_page", lambda url, site_cookies=None: (wall, "https://consent.example.com/")
     )
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Body")
 
