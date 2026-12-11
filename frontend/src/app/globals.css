@@ -84,10 +84,15 @@ mark { background: var(--color-muted); color: inherit; padding: 0 2px; }
   position: relative; width: 1px; flex-shrink: 0;
   background: var(--color-border); transition: background-color .15s ease;
 }
-.workspace-resize-handle:hover,
+/* The library hit-tests a band around the 1px line (Group's
+   resizeTargetMinimumSize), so the grab zone is wider than what's drawn.
+   "hover" lights up anywhere in that band, and the line thickens to 3px
+   (box-shadow, so the panels don't shift) to show it can be dragged. */
+.workspace-resize-handle[data-separator="hover"],
 .workspace-resize-handle[data-separator="active"],
-.workspace-resize-handle[data-separator="focus"] { background: var(--color-accent); }
-.workspace-resize-handle::before { content: ""; position: absolute; inset: 0 -4px; }
+.workspace-resize-handle[data-separator="focus"] {
+  background: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent);
+}
 
 /* Reading typography (Reader tab, wiki body, agent replies): serif body on the
    paper tokens instead of the typography plugin's grey palette. Used as
@@ -112,6 +117,13 @@ mark { background: var(--color-muted); color: inherit; padding: 0 2px; }
   font-family: var(--font-serif), Georgia, serif;
   font-size: 1.15625rem; /* 18.5px */
   line-height: 1.7;
+}
+/* Reader tab: once the pane is wide enough to give the article ~80% of it
+   (ReaderPane's column), step the type up so the longer line still holds
+   about 80-85 characters instead of stretching to 95+. Only the Reader tab:
+   wiki and chat keep the base size. */
+@container (min-width: 640px) {
+  .prose-reader { font-size: 1.3125rem; line-height: 1.75; } /* 21px */
 }
 .prose-paper :where(h1, h2, h3, h4):not(:where(.not-prose *)) {
   font-family: var(--font-serif), Georgia, serif;

@@ -19,6 +19,7 @@ import email
 import imaplib
 import json
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.message import Message
@@ -46,6 +47,12 @@ FIRST_RUN_LOOKBACK_DAYS = 1
 # times over without tripping provider rate limits.
 EXTRACTION_WORKERS = 6
 MAX_EMAIL_CHARS = 30000
+# Fresh IMAP connections tried when one drops mid-fetch, waiting a little
+# longer before each retry; the timeout keeps a dead socket from hanging the
+# run instead of erroring.
+IMAP_ATTEMPTS = 3
+IMAP_RETRY_DELAY_SECONDS = 10
+IMAP_TIMEOUT_SECONDS = 60
 
 
 class NewsletterFetchError(Exception):
@@ -161,20 +168,34 @@ def _imap_utf7(name: str) -> str:
 
 
 def _fetch_messages(address: str, app_password: str, label: str, since: datetime) -> list[Message]:
-    try:
-        with imaplib.IMAP4_SSL(IMAP_HOST) as imap:
-            imap.login(address, app_password)
-            status, _ = imap.select(f'"{_imap_utf7(label)}"', readonly=True)
-            if status != "OK":
-                raise NewsletterFetchError(f"Gmail label {label!r} not found")
-            _, data = imap.search(None, "SINCE", since.strftime("%d-%b-%Y"))
-            messages = []
-            for num in data[0].split():
-                _, parts = imap.fetch(num, "(BODY.PEEK[])")
-                messages.append(email.message_from_bytes(parts[0][1]))
-            return messages
-    except imaplib.IMAP4.error as exc:
-        raise NewsletterFetchError(f"Gmail IMAP error: {exc}") from exc
+    # A connection dropped mid-fetch (IMAP4.abort, or a raw socket/SSL
+    # OSError) is usually a flaky network, e.g. a laptop in a sleep/dark-wake
+    # cycle, so it gets a fresh connection. Anything else IMAP rejects (bad
+    # login, unknown label) won't fix itself and fails at once.
+    for attempt in range(1, IMAP_ATTEMPTS + 1):
+        try:
+            return _fetch_messages_once(address, app_password, label, since)
+        except (imaplib.IMAP4.abort, OSError) as exc:
+            if attempt == IMAP_ATTEMPTS:
+                raise NewsletterFetchError(f"Gmail IMAP error: {exc}") from exc
+            logger.warning("Gmail IMAP connection dropped, retrying attempt=%d error=%s", attempt, exc)
+            time.sleep(IMAP_RETRY_DELAY_SECONDS * attempt)
+        except imaplib.IMAP4.error as exc:
+            raise NewsletterFetchError(f"Gmail IMAP error: {exc}") from exc
+
+
+def _fetch_messages_once(address: str, app_password: str, label: str, since: datetime) -> list[Message]:
+    with imaplib.IMAP4_SSL(IMAP_HOST, timeout=IMAP_TIMEOUT_SECONDS) as imap:
+        imap.login(address, app_password)
+        status, _ = imap.select(f'"{_imap_utf7(label)}"', readonly=True)
+        if status != "OK":
+            raise NewsletterFetchError(f"Gmail label {label!r} not found")
+        _, data = imap.search(None, "SINCE", since.strftime("%d-%b-%Y"))
+        messages = []
+        for num in data[0].split():
+            _, parts = imap.fetch(num, "(BODY.PEEK[])")
+            messages.append(email.message_from_bytes(parts[0][1]))
+        return messages
 
 
 def _since(source: dict) -> datetime:
