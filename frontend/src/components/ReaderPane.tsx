@@ -14,6 +14,7 @@ import { ChatCircle } from "@phosphor-icons/react";
 import { useChatPanelControls } from "./WorkspaceLayout";
 import { AnalysisTabs, AnalysisTab } from "./AnalysisTabs";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { PreviewOnlyNotice } from "./PreviewOnlyNotice";
 import { SourceLink } from "./SourceLink";
 
 // Scrolling the Reader tab to (at least) this fraction of its scrollable
@@ -271,6 +272,8 @@ export function ReaderPane({
           </h1>
 
           {source.source_url && <SourceLink url={source.source_url} />}
+
+          {source.preview_only && <PreviewOnlyNotice />}
 
           {source.analysis?.triage && <TriageStrip triage={source.analysis.triage} />}
 

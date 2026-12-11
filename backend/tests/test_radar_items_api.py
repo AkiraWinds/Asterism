@@ -68,7 +68,7 @@ def test_add_item_creates_library_source(tmp_path: Path, monkeypatch, background
         published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
         created_at=datetime.now(timezone.utc).isoformat(),
     )
-    monkeypatch.setattr("app.routers.radar.fetch_url", lambda url: "<html><title>A</title>full body</html>")
+    monkeypatch.setattr("app.routers.radar.fetch_url", lambda url, site_cookies=None: "<html><title>A</title>full body</html>")
     monkeypatch.setattr("app.routers.radar.extract_content", lambda html, url, data_root: "full body")
 
     response = client.post("/radar/items/i1/add")
@@ -89,7 +89,7 @@ def test_dismiss_already_added_item_returns_409(tmp_path: Path, monkeypatch):
         published_at=None, relevance_score=0.8, quality_score=0.5, reasoning="r",
         created_at=datetime.now(timezone.utc).isoformat(),
     )
-    monkeypatch.setattr("app.routers.radar.fetch_url", lambda url: "<html><title>A</title>full body</html>")
+    monkeypatch.setattr("app.routers.radar.fetch_url", lambda url, site_cookies=None: "<html><title>A</title>full body</html>")
     monkeypatch.setattr("app.routers.radar.extract_content", lambda html, url, data_root: "full body")
 
     add_response = client.post("/radar/items/i1/add")
@@ -180,7 +180,7 @@ def test_add_item_returns_502_on_fetch_error(tmp_path: Path, monkeypatch):
 
     from app.ingestion.fetcher import FetchError
 
-    def _raise_fetch_error(url):
+    def _raise_fetch_error(url, site_cookies=None):
         raise FetchError("boom")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _raise_fetch_error)
@@ -229,7 +229,7 @@ def test_add_item_rolls_back_to_new_on_fetch_failure(tmp_path: Path, monkeypatch
 
     from app.ingestion.fetcher import FetchError
 
-    def _raise_fetch_error(url):
+    def _raise_fetch_error(url, site_cookies=None):
         raise FetchError("boom")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _raise_fetch_error)
@@ -255,7 +255,7 @@ def test_add_item_rolls_back_to_new_on_unmapped_exception(tmp_path: Path, monkey
         created_at=datetime.now(timezone.utc).isoformat(),
     )
 
-    def _raise_unmapped_error(url):
+    def _raise_unmapped_error(url, site_cookies=None):
         raise ValueError("unexpected parsing failure")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _raise_unmapped_error)
@@ -313,7 +313,7 @@ def test_add_item_falls_back_to_excerpt_when_site_blocks_fetch(tmp_path: Path, m
 
     from app.ingestion.fetcher import FetchBlockedError
 
-    def _blocked(url):
+    def _blocked(url, site_cookies=None):
         raise FetchBlockedError("This site blocks automated requests.")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)
@@ -353,7 +353,7 @@ def test_add_item_keeps_transient_fetch_failure_retryable_even_with_excerpt(tmp_
 
     from app.ingestion.fetcher import FetchTimeoutError
 
-    def _timeout(url):
+    def _timeout(url, site_cookies=None):
         raise FetchTimeoutError("timed out")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _timeout)
@@ -375,7 +375,7 @@ def test_add_item_excerpt_fallback_saves_html_summary_as_text(tmp_path: Path, mo
 
     from app.ingestion.fetcher import FetchBlockedError
 
-    def _blocked(url):
+    def _blocked(url, site_cookies=None):
         raise FetchBlockedError("This site blocks automated requests.")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)
@@ -396,7 +396,7 @@ def test_excerpt_only_source_does_not_block_capturing_the_full_page(tmp_path: Pa
 
     from app.ingestion.fetcher import FetchBlockedError
 
-    def _blocked(url):
+    def _blocked(url, site_cookies=None):
         raise FetchBlockedError("This site blocks automated requests.")
 
     monkeypatch.setattr("app.routers.radar.fetch_url", _blocked)

@@ -1,8 +1,11 @@
 import json
+import logging
 import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 CLI_PROVIDERS = {"claude", "codex"}
 API_KEY_PROVIDERS = {"anthropic", "openai"}
@@ -149,6 +152,34 @@ def load_gmail_credentials(data_root: Path) -> tuple[str, str]:
             "config.json must set gmail.address and gmail.app_password to read newsletters from Gmail"
         )
     return address, app_password
+
+
+def load_site_cookies(data_root: Path) -> dict[str, str]:
+    """Optional login cookies for paywalled sites the user subscribes to, from
+    config.json's "site_cookies": {"medium.com": "sid=...; uid=..."}, sent by
+    the fetcher to that domain only (see fetcher._cookie_for). They are the
+    user's own session, as sensitive as a password: kept beside the other
+    local keys, never logged. Loosely read like load_brave_api_key: anything
+    missing or malformed means fetch anonymously, which must never block a
+    capture."""
+    config_path = data_root / "config.json"
+    try:
+        data = json.loads(config_path.read_text()) if config_path.exists() else {}
+    except json.JSONDecodeError:
+        return {}
+    cookies = data.get("site_cookies") if isinstance(data, dict) else None
+    if not isinstance(cookies, dict):
+        return {}
+    result = {}
+    for domain, value in cookies.items():
+        # Copying from DevTools often brings a trailing newline; an illegal header value would be
+        # echoed, cookie and all, in the HTTP library's error. Never log the value itself.
+        value = value.strip() if isinstance(value, str) else ""
+        if value and all(32 <= ord(c) < 127 for c in value):
+            result[domain] = value
+        elif value:
+            logger.warning("Ignoring site_cookies entry for %s: not a valid header value", domain)
+    return result
 
 
 FONT_SCALE_MIN = 0.85

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.ingestion.canonical import canonical_url
+from app.ingestion.completeness import is_paywall_preview
 from app.schemas.analysis import AnalysisResult
 from app.schemas.chat import ChatHistory, ChatTurn, Conversation
 from app.schemas.feedback import FeedbackEntry, FeedbackHistory
@@ -23,6 +24,22 @@ class SourceRecord:
     content: str
     read_at: str | None = None
     source_url: str | None = None
+    # Only a paywall preview of the article was saved (see is_paywall_preview).
+    preview_only: bool = False
+
+
+def _is_preview_only(source_dir: Path, meta: dict, content: str) -> bool:
+    """Derived on read from the saved page and its extracted text, so it needs
+    no stored state and is right for sources saved before it existed."""
+    original = source_dir / (meta.get("original_file") or "")
+    if original.suffix != ".html" or not original.is_file():
+        return False
+    return is_paywall_preview(original.read_text(errors="replace"), content)
+
+
+def _read_body(content_path: Path) -> str:
+    raw = content_path.read_text()
+    return raw.split("---", 2)[-1].lstrip("\n") if raw.startswith("---") else raw
 
 
 def _write_source(data_root: Path, meta: dict, content: str, html: str | None = None) -> SourceRecord:
@@ -83,6 +100,7 @@ def list_sources(data_root: Path) -> list[SourceRecord]:
             continue
         meta = json.loads(meta_path.read_text())
         reading_state = read_reading_state(data_root, meta["id"])
+        content_path = source_dir / "content.md"
         records.append(
             SourceRecord(
                 id=meta["id"],
@@ -90,6 +108,7 @@ def list_sources(data_root: Path) -> list[SourceRecord]:
                 created_at=meta["created_at"],
                 content="",
                 read_at=reading_state.read_at if reading_state else None,
+                preview_only=content_path.exists() and _is_preview_only(source_dir, meta, _read_body(content_path)),
             )
         )
     records.sort(key=lambda r: r.created_at, reverse=True)
@@ -111,8 +130,7 @@ def get_source(data_root: Path, source_id: str) -> SourceRecord | None:
         return None
 
     meta = json.loads(meta_path.read_text())
-    raw = content_path.read_text()
-    body = raw.split("---", 2)[-1].lstrip("\n") if raw.startswith("---") else raw
+    body = _read_body(content_path)
 
     reading_state = read_reading_state(data_root, source_id)
     return SourceRecord(
@@ -122,6 +140,7 @@ def get_source(data_root: Path, source_id: str) -> SourceRecord | None:
         content=body,
         read_at=reading_state.read_at if reading_state else None,
         source_url=meta.get("source_url"),
+        preview_only=_is_preview_only(source_dir, meta, body),
     )
 
 
@@ -376,8 +395,11 @@ def find_duplicate_source(data_root: Path, *, url: str | None = None, content: s
         if url is not None:
             # An excerpt-only text source (see create_source) must not stand
             # in for the full page, or it could never be captured later.
+            # Nor may a paywall preview, or the full article could never replace it.
             if meta.get("source_url") == url and meta.get("type") != "text":
-                return get_source(data_root, meta["id"])
+                record = get_source(data_root, meta["id"])
+                if record is not None and not record.preview_only:
+                    return record
         elif content is not None:
             record = get_source(data_root, meta["id"])
             if record is not None and record.content.strip() == content.strip():
@@ -514,7 +536,35 @@ def list_source_urls(data_root: Path) -> set[str]:
         if not url:
             continue
         urls.add(url)
-        original = source_dir / (meta.get("original_file") or "")
-        if original.suffix == ".html" and original.is_file():
-            urls.add(canonical_url(original.read_text(errors="replace"), url))
+        canonical = _saved_canonical_url(source_dir, meta)
+        if canonical:
+            urls.add(canonical)
     return urls
+
+
+def _saved_canonical_url(source_dir: Path, meta: dict) -> str | None:
+    """A captured page's canonical URL, derived from its original HTML; None
+    for sources with no saved page (pasted text, Radar excerpts)."""
+    original = source_dir / (meta.get("original_file") or "")
+    if not meta.get("source_url") or original.suffix != ".html" or not original.is_file():
+        return None
+    return canonical_url(original.read_text(errors="replace"), meta["source_url"])
+
+
+def find_source_by_canonical_url(data_root: Path, url: str) -> SourceRecord | None:
+    """The saved page whose canonical URL is `url`: the same article as a page
+    just fetched through a different link (see canonical_url). Sources still
+    mid-ingestion and paywall previews are skipped, as in find_duplicate_source."""
+    library_dir = data_root / "library"
+    if not library_dir.exists():
+        return None
+    for source_dir in library_dir.iterdir():
+        meta_path = source_dir / "meta.json"
+        if not meta_path.exists():
+            continue
+        meta = json.loads(meta_path.read_text())
+        if _saved_canonical_url(source_dir, meta) == url:
+            record = get_source(data_root, meta["id"])
+            if record is not None and not record.preview_only:
+                return record
+    return None
