@@ -529,6 +529,28 @@ export async function dismissRadarItem(id: string): Promise<void> {
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to dismiss item"));
 }
 
+/** Dismiss exactly these items (one-click clear); returns the ids actually dismissed (for undo). */
+export async function dismissRadarItems(ids: string[]): Promise<string[]> {
+  const res = await fetch(`${BACKEND_URL}/radar/items/dismiss-many`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to clear old items"));
+  const body = await res.json();
+  return body.ids;
+}
+
+/** Undo a dismissal: the items go back on Radar. */
+export async function restoreRadarItems(ids: string[]): Promise<void> {
+  const res = await fetch(`${BACKEND_URL}/radar/items/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to restore items"));
+}
+
 export async function listFeedSources(): Promise<FeedSource[]> {
   const res = await fetch(`${BACKEND_URL}/radar/sources`, { cache: "no-store" });
   if (!res.ok) throw new Error(await extractErrorMessage(res, "Failed to list feed sources"));

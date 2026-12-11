@@ -65,6 +65,10 @@ class RadarItemList(BaseModel):
     items: list[RadarItem] = []
 
 
+class RadarItemIds(BaseModel):
+    ids: list[str] = []
+
+
 class RadarRefreshSummary(BaseModel):
     per_source: dict[str, dict] = {}
 

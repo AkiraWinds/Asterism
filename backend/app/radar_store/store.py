@@ -274,3 +274,35 @@ def list_all_radar_item_urls(db_path: Path) -> set[str]:
     with _connect(db_path) as conn:
         rows = conn.execute("SELECT url, canonical_url FROM radar_items").fetchall()
         return {url for row in rows for url in row if url}
+
+
+def dismiss_radar_items(db_path: Path, ids: list[str]) -> list[str]:
+    """Bulk dismiss by id (one-click clear). Only items still 'new' and never
+    added are touched; each row is checked and updated in one statement, so an
+    item that moved on (e.g. to 'adding') is skipped, not reported. Returns the
+    ids actually dismissed, for undo."""
+    dismissed: list[str] = []
+    with _connect(db_path) as conn:
+        for item_id in dict.fromkeys(ids):
+            cur = conn.execute(
+                "UPDATE radar_items SET status = 'dismissed' "
+                "WHERE id = ? AND status = 'new' AND added_source_id IS NULL",
+                (item_id,),
+            )
+            if cur.rowcount:
+                dismissed.append(item_id)
+        conn.commit()
+    return dismissed
+
+
+def restore_radar_items(db_path: Path, ids: list[str]) -> int:
+    """Undo a dismissal: put 'dismissed' items back to 'new'. Items that have
+    since changed state are left alone. Returns how many were restored."""
+    if not ids:
+        return 0
+    with _connect(db_path) as conn:
+        cur = conn.executemany(
+            "UPDATE radar_items SET status = 'new' WHERE id = ? AND status = 'dismissed'", [(i,) for i in ids]
+        )
+        conn.commit()
+        return cur.rowcount

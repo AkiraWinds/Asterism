@@ -5,8 +5,18 @@
 // centred hairline feed, and a 300px right column for boost topics and feed
 // sources. The page owns `items` (refresh replaces it, the feed mutates it) and
 // `sources` (the feed shows source names, the title row the latest fetch time).
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { FeedSource, listFeedSources, listRadarItems, RadarItem, RadarRefreshJob } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  dismissRadarItems,
+  FeedSource,
+  listFeedSources,
+  listRadarItems,
+  RadarItem,
+  RadarRefreshJob,
+  restoreRadarItems,
+} from "@/lib/api";
+import { isPending, isStale } from "@/lib/radarDays";
+import { ClearStaleControl, ClearedToast, UNDO_MS } from "@/components/RadarClearStale";
 import { RadarRefreshProgress } from "@/components/RadarRefreshProgress";
 import { useRadarRefresh } from "@/lib/useRadarRefresh";
 import { PageTitleRow } from "@/components/PageTitleRow";
@@ -34,6 +44,12 @@ export default function RadarPage() {
   const [sourcesError, setSourcesError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("relevance");
+  const [cleared, setCleared] = useState<string[] | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+  }, []);
 
   useEffect(() => {
     listRadarItems()
@@ -59,6 +75,31 @@ export default function RadarPage() {
   }, []);
   const refresh = useRadarRefresh(handleFinished);
 
+  const staleIds = items.filter((i) => isStale(i)).map((i) => i.id);
+
+  // Send exactly the ids counted on screen, so "Clear N" clears N.
+  async function clearStale() {
+    const ids = await dismissRadarItems(staleIds);
+    const gone = new Set(ids);
+    setItems((prev) => prev.filter((i) => !gone.has(i.id)));
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setCleared(ids);
+    undoTimer.current = setTimeout(() => setCleared(null), UNDO_MS);
+  }
+
+  async function undoClear() {
+    if (!cleared) return;
+    const ids = cleared;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setCleared(null);
+    try {
+      await restoreRadarItems(ids);
+      setItems(await listRadarItems());
+    } catch (err) {
+      setItemsError(err instanceof Error ? err.message : "Failed to restore items");
+    }
+  }
+
   const sorted = useMemo(() => {
     const key = sort === "relevance" ? "relevance_score" : "quality_score";
     return [...items].sort((a, b) => b[key] - a[key]);
@@ -72,7 +113,7 @@ export default function RadarPage() {
       (latest, s) => (s.last_fetched_at && (!latest || s.last_fetched_at > latest) ? s.last_fetched_at : latest),
       null,
     );
-  const newToday = items.filter((i) => isToday(i.created_at)).length;
+  const newToday = items.filter((i) => isPending(i) && isToday(i.created_at)).length;
   const meta = [`${newToday} new today`, lastRefresh && `refreshed ${relativeTime(lastRefresh)}`]
     .filter(Boolean)
     .join(" · ");
@@ -89,6 +130,7 @@ export default function RadarPage() {
             { value: "quality", label: "Quality" },
           ]}
         />
+        {staleIds.length > 0 && <ClearStaleControl count={staleIds.length} onClear={clearStale} />}
         <RadarRefreshBar running={refresh.running} onStart={refresh.start} />
       </PageTitleRow>
 
@@ -124,6 +166,8 @@ export default function RadarPage() {
           </p>
         </aside>
       </div>
+
+      {cleared && cleared.length > 0 && <ClearedToast count={cleared.length} onUndo={undoClear} />}
     </div>
   );
 }

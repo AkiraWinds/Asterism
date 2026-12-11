@@ -25,6 +25,7 @@ from app.radar_store.store import (
     claim_radar_item,
     delete_boost_topic,
     delete_feed_source,
+    dismiss_radar_items,
     get_boost_topic,
     get_feed_source,
     get_radar_item,
@@ -36,6 +37,7 @@ from app.radar_store.store import (
     list_new_radar_items,
     radar_db_path,
     release_radar_item,
+    restore_radar_items,
     update_feed_source,
     update_radar_item_status,
 )
@@ -49,6 +51,7 @@ from app.schemas.radar import (
     FeedSourceCreateRequest,
     FeedSourceList,
     FeedSourceUpdateRequest,
+    RadarItemIds,
     RadarItem,
     RadarItemList,
     RadarRefreshJobStatus,
@@ -271,4 +274,21 @@ def post_dismiss_item_endpoint(item_id: str):
         # out the link to the library source it was added as.
         raise HTTPException(status_code=409, detail="Cannot dismiss an item that has already been added to the library")
     update_radar_item_status(db_path, item_id, status="dismissed")
+    return Response(status_code=204)
+
+
+@router.post("/items/dismiss-many", response_model=RadarItemIds)
+def post_dismiss_many_endpoint(payload: RadarItemIds) -> RadarItemIds:
+    """One-click cleanup: dismiss exactly the ids the client counted (so
+    "Clear N" clears N). Added or already-handled items are skipped. Returns
+    the dismissed ids so the UI can offer Undo via POST /radar/items/restore."""
+    db_path = _ensure_db()
+    return RadarItemIds(ids=dismiss_radar_items(db_path, payload.ids))
+
+
+@router.post("/items/restore", status_code=204)
+def post_restore_items_endpoint(payload: RadarItemIds):
+    """Undo for dismissals: dismissed items go back to 'new'."""
+    db_path = _ensure_db()
+    restore_radar_items(db_path, payload.ids)
     return Response(status_code=204)

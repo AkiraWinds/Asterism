@@ -411,3 +411,59 @@ def test_excerpt_only_source_does_not_block_capturing_the_full_page(tmp_path: Pa
     assert body["id"] != excerpt_id
     assert not body.get("duplicate")
     assert body["content"] == "full body"
+
+
+def _insert(db_path: Path, item_id: str, days_ago: float) -> None:
+    insert_radar_item(
+        db_path, item_id=item_id, source_id="seed_0", url=f"https://example.com/{item_id}", title=item_id,
+        summary="s", published_at=None, relevance_score=0.5, quality_score=0.5, reasoning="r",
+        created_at=(datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(),
+    )
+
+
+def test_dismiss_many_clears_only_the_given_unadded_items(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert(db_path, "six_days", 6)
+    _insert(db_path, "four_days", 4)
+    _insert(db_path, "added_old", 7)
+    from app.radar_store.store import get_radar_item, update_radar_item_status
+
+    update_radar_item_status(db_path, "added_old", status="added", added_source_id="src_1")
+
+    response = client.post("/radar/items/dismiss-many", json={"ids": ["six_days", "added_old", "missing"]})
+
+    assert response.status_code == 200
+    assert response.json()["ids"] == ["six_days"]
+    assert [i["id"] for i in client.get("/radar").json()["items"]] == ["four_days"]
+    assert get_radar_item(db_path, "added_old")["status"] == "added"
+
+
+def test_dismiss_many_never_touches_ids_it_was_not_given(tmp_path: Path, monkeypatch):
+    # An expired 'new' item (hidden from GET /radar) must not be swept up.
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert(db_path, "visible6", 6)
+    _insert(db_path, "expired20", 20)
+    from app.radar_store.store import get_radar_item
+
+    ids = client.post("/radar/items/dismiss-many", json={"ids": ["visible6"]}).json()["ids"]
+
+    assert ids == ["visible6"]
+    assert get_radar_item(db_path, "expired20")["status"] == "new"
+
+
+def test_restore_brings_cleared_items_back(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    db_path = radar_db_path(tmp_path)
+    init_db(db_path)
+    _insert(db_path, "old", 6)
+    ids = client.post("/radar/items/dismiss-many", json={"ids": ["old"]}).json()["ids"]
+    assert client.get("/radar").json()["items"] == []
+
+    response = client.post("/radar/items/restore", json={"ids": ids})
+
+    assert response.status_code == 204
+    assert [i["id"] for i in client.get("/radar").json()["items"]] == ["old"]
