@@ -7,6 +7,8 @@
 // vanishing, so the reader can jump straight to the new source.
 // Items are grouped by the day they arrived: the newest day starts open, older
 // days start folded, and the reader's open/closed choices persist per day.
+// Every time shown (group header and row meta) is arrival time — the article's
+// own publish date is never displayed.
 import { Dispatch, SetStateAction, useState } from "react";
 import Link from "next/link";
 import { addRadarItem, dismissRadarItem, FeedSource, RadarItem } from "@/lib/api";
@@ -71,7 +73,9 @@ export function RadarItemFeed({ items, sources, onItemsChange }: RadarItemFeedPr
         const addedId = added[item.id] ?? item.added_source_id;
         const pending = pendingAction?.id === item.id;
         const stale = isStale(item);
-        const meta = [sourceName(item.source_id), relativeTime(item.published_at ?? item.created_at)]
+        // Arrival time only: the reader cares when it landed on Radar, not when
+        // the article was published.
+        const meta = [sourceName(item.source_id), relativeTime(item.created_at)]
           .filter(Boolean)
           .join(" · ");
         const body = item.summary || item.reasoning;
