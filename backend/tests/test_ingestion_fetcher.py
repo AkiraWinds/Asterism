@@ -202,3 +202,38 @@ def test_fetch_page_returns_the_url_a_redirect_lands_on(mock_getaddrinfo):
 
     assert html == "<html>post</html>"
     assert final_url == "https://medium.com/@someone/a-post-2fed163852e9"
+
+
+def _sent_cookies(mock_client):
+    return [call.kwargs["headers"].get("Cookie") for call in mock_client.get.call_args_list]
+
+
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_page_sends_the_site_cookie_to_that_site_and_its_subdomains(mock_getaddrinfo):
+    redirect = _response(status_code=301, url="https://medium.com/p/abc", location="https://ai.medium.com/post-abc")
+    final = _response(status_code=200, text="<html>full</html>", url="https://ai.medium.com/post-abc")
+    mock_client = _mock_client([redirect, final])
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=mock_client):
+        fetch_page("https://medium.com/p/abc", {"medium.com": "sid=s; uid=u"})
+
+    assert _sent_cookies(mock_client) == ["sid=s; uid=u", "sid=s; uid=u"]
+
+
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_page_never_carries_a_site_cookie_across_a_redirect_to_another_site(mock_getaddrinfo):
+    redirect = _response(status_code=302, url="https://medium.com/p/abc", location="https://evil-medium.com/x")
+    final = _response(status_code=200, text="<html></html>", url="https://evil-medium.com/x")
+    mock_client = _mock_client([redirect, final])
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=mock_client):
+        fetch_page("https://medium.com/p/abc", {"medium.com": "sid=s"})
+
+    assert _sent_cookies(mock_client) == ["sid=s", None]
+
+
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_page_never_sends_a_site_cookie_over_plain_http(mock_getaddrinfo):
+    mock_client = _mock_client([_response(status_code=200, text="<html></html>", url="http://medium.com/p/abc")])
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=mock_client):
+        fetch_page("http://medium.com/p/abc", {"medium.com": "sid=s"})
+
+    assert _sent_cookies(mock_client) == [None]

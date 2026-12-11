@@ -21,6 +21,11 @@ from app.wiki.store_reader import get_concept_provenance
 client = TestClient(app)
 
 
+
+def _patch_fetch(monkeypatch, fetch):
+    """Stub the router's fetch with `fetch(url) -> html`, served from the URL asked for."""
+    monkeypatch.setattr("app.routers.sources.fetch_page", lambda url, site_cookies=None: (fetch(url), url))
+
 def test_create_and_get_source(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
 
@@ -118,7 +123,7 @@ def test_create_source_from_url_twice_returns_existing_source_without_refetching
         fetch_calls["n"] += 1
         return "<html><head><title>Fetched Title</title></head><body>hi</body></html>"
 
-    monkeypatch.setattr("app.routers.sources.fetch_url", _fetch)
+    _patch_fetch(monkeypatch, _fetch)
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Extracted body")
 
     first = client.post("/sources", json={"url": "https://example.com/article"}).json()
@@ -154,7 +159,7 @@ def test_concurrent_create_source_from_url_does_not_produce_duplicate_directorie
         time.sleep(0.2)
         return "<html><head><title>Fetched Title</title></head><body>hi</body></html>"
 
-    monkeypatch.setattr("app.routers.sources.fetch_url", _fetch)
+    _patch_fetch(monkeypatch, _fetch)
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Extracted body")
 
     results = [None, None]
@@ -229,9 +234,7 @@ def test_delete_source_cleans_up_graph_provenance(tmp_path: Path, monkeypatch):
 
 def test_create_source_from_url_success(tmp_path: Path, monkeypatch, background_analysis_calls):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    monkeypatch.setattr(
-        "app.routers.sources.fetch_url",
-        lambda url: "<html><head><title>Fetched Title</title></head><body>hi</body></html>",
+    _patch_fetch(monkeypatch, lambda url: "<html><head><title>Fetched Title</title></head><body>hi</body></html>",
     )
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Extracted body")
 
@@ -255,9 +258,7 @@ def test_create_source_from_url_login_required_returns_400(tmp_path: Path, monke
 
 def test_create_source_from_url_extraction_provider_timeout_returns_504(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    monkeypatch.setattr(
-        "app.routers.sources.fetch_url",
-        lambda url: "<html><head><title>T</title></head><body>hi</body></html>",
+    _patch_fetch(monkeypatch, lambda url: "<html><head><title>T</title></head><body>hi</body></html>",
     )
 
     def _raise_timeout(html, url, data_root):
@@ -273,9 +274,7 @@ def test_create_source_from_url_extraction_provider_timeout_returns_504(tmp_path
 
 def test_create_source_from_url_extraction_no_content_returns_422(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    monkeypatch.setattr(
-        "app.routers.sources.fetch_url",
-        lambda url: "<html><head><title>T</title></head><body>nav only</body></html>",
+    _patch_fetch(monkeypatch, lambda url: "<html><head><title>T</title></head><body>nav only</body></html>",
     )
 
     def _raise_no_content(html, url, data_root):
@@ -302,9 +301,7 @@ def test_create_source_missing_title_or_content_without_url_returns_400(tmp_path
 
 def test_create_source_from_url_extraction_config_error_returns_400(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    monkeypatch.setattr(
-        "app.routers.sources.fetch_url",
-        lambda url: "<html><head><title>T</title></head><body>hi</body></html>",
+    _patch_fetch(monkeypatch, lambda url: "<html><head><title>T</title></head><body>hi</body></html>",
     )
 
     def _raise_config_error(html, url, data_root):
@@ -352,7 +349,7 @@ def test_create_source_with_prefetched_html_skips_fetch_url(tmp_path: Path, monk
     def _unexpected_fetch(url):
         raise AssertionError("fetch_url should not be called when html is supplied")
 
-    monkeypatch.setattr("app.routers.sources.fetch_url", _unexpected_fetch)
+    _patch_fetch(monkeypatch, _unexpected_fetch)
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Extracted body")
 
     response = client.post(
@@ -372,9 +369,7 @@ def test_create_source_with_prefetched_html_skips_fetch_url(tmp_path: Path, monk
 
 def test_preview_triage_returns_duplicate_without_calling_extract_content(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    monkeypatch.setattr(
-        "app.routers.sources.fetch_url",
-        lambda url: "<html><head><title>Fetched Title</title></head><body>hi</body></html>",
+    _patch_fetch(monkeypatch, lambda url: "<html><head><title>Fetched Title</title></head><body>hi</body></html>",
     )
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Extracted body")
     saved = client.post("/sources", json={"url": "https://example.com/article"}).json()
@@ -598,10 +593,57 @@ def test_get_source_preview_404s_for_missing_source(tmp_path, monkeypatch):
 
 def test_create_source_from_url_stores_tidied_content(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
-    monkeypatch.setattr("app.routers.sources.fetch_url", lambda url: "<html><title>T</title></html>")
+    _patch_fetch(monkeypatch, lambda url: "<html><title>T</title></html>")
     monkeypatch.setattr("app.routers.sources.extract_content", lambda html, url, data_root: "Loading slides…\n\nBody")
     monkeypatch.setattr("app.routers.sources.tidy_content", lambda content, title, data_root: "Body")
 
     created = client.post("/sources", json={"url": "https://example.com/tidy"}).json()
 
     assert client.get(f"/sources/{created['id']}").json()["content"].strip() == "Body"
+
+
+def _page(canonical: str, body: str = "hi") -> str:
+    return f'<html><head><title>T</title><link rel="canonical" href="{canonical}"></head><body>{body}</body></html>'
+
+
+def test_create_source_from_another_link_to_a_saved_article_returns_it_without_extracting(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    _patch_fetch(monkeypatch, lambda url: _page("https://medium.com/pub/the-article-2fed163852e9"))
+    extracted = []
+    monkeypatch.setattr(
+        "app.routers.sources.extract_content", lambda html, url, data_root: extracted.append(url) or "Body"
+    )
+
+    first = client.post("/sources", json={"url": "https://medium.com/p/2fed163852e9?source=email-a"}).json()
+    second = client.post("/sources", json={"url": "https://medium.com/@someone/the-article-2fed163852e9?source=b"}).json()
+
+    assert second["duplicate"] is True
+    assert second["id"] == first["id"]
+    assert extracted == ["https://medium.com/p/2fed163852e9?source=email-a"]
+    assert len(list((tmp_path / "library").iterdir())) == 1
+
+
+PAYWALLED = (
+    '<script type="application/ld+json">{"isAccessibleForFree":false}</script>'
+    '<script>window.__APOLLO_STATE__ = {"Post:1":{"wordCount":3000}}</script>'
+)
+
+
+def test_paywall_preview_is_flagged_and_does_not_block_capturing_the_full_article(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))
+    url = "https://medium.com/p/2fed163852e9"
+    _patch_fetch(monkeypatch, lambda u: _page("https://medium.com/pub/a-2fed163852e9", PAYWALLED))
+    monkeypatch.setattr("app.routers.sources.extract_content", lambda html, u, data_root: "Only the opening…")
+    preview = client.post("/sources", json={"url": url}).json()
+
+    assert client.get(f"/sources/{preview['id']}").json()["preview_only"] is True
+    assert [s["preview_only"] for s in client.get("/sources").json()] == [True]
+
+    # Re-adding the same link (say, once a login cookie is configured) fetches again rather than
+    # answering with the preview.
+    monkeypatch.setattr("app.routers.sources.extract_content", lambda html, u, data_root: "word " * 2900)
+    full = client.post("/sources", json={"url": url}).json()
+
+    assert full.get("duplicate") is not True
+    assert full["id"] != preview["id"]
+    assert client.get(f"/sources/{full['id']}").json()["preview_only"] is False

@@ -69,7 +69,15 @@ export function SourceListSection({
             <li key={s.id}>
               <ListRow
                 title={s.title}
-                meta={formatRelativeDate(s.created_at)}
+                meta={
+                  s.preview_only ? (
+                    <>
+                      {formatRelativeDate(s.created_at)} · <span className="text-destructive">Preview only</span>
+                    </>
+                  ) : (
+                    formatRelativeDate(s.created_at)
+                  )
+                }
                 selected={s.id === selectedId}
                 onClick={() => onSelect(s.id)}
                 trailing={

@@ -151,6 +151,25 @@ def load_gmail_credentials(data_root: Path) -> tuple[str, str]:
     return address, app_password
 
 
+def load_site_cookies(data_root: Path) -> dict[str, str]:
+    """Optional login cookies for paywalled sites the user subscribes to, from
+    config.json's "site_cookies": {"medium.com": "sid=...; uid=..."}, sent by
+    the fetcher to that domain only (see fetcher._cookie_for). They are the
+    user's own session, as sensitive as a password: kept beside the other
+    local keys, never logged. Loosely read like load_brave_api_key: anything
+    missing or malformed means fetch anonymously, which must never block a
+    capture."""
+    config_path = data_root / "config.json"
+    try:
+        data = json.loads(config_path.read_text()) if config_path.exists() else {}
+    except json.JSONDecodeError:
+        return {}
+    cookies = data.get("site_cookies") if isinstance(data, dict) else None
+    if not isinstance(cookies, dict):
+        return {}
+    return {domain: value for domain, value in cookies.items() if isinstance(value, str) and value}
+
+
 FONT_SCALE_MIN = 0.85
 FONT_SCALE_MAX = 1.3
 FONT_SCALE_DEFAULT = 1.0

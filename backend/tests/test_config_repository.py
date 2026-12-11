@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from app.repositories.config_repository import (
+    load_site_cookies,
     AgentConfig,
     ConfigError,
     load_config,
@@ -181,3 +182,15 @@ def test_save_font_scale_raises_when_config_is_not_a_dict(tmp_path: Path):
 
     with pytest.raises(ConfigError):
         save_font_scale(tmp_path, 1.15)
+
+
+def test_load_site_cookies_reads_the_configured_cookies(tmp_path: Path):
+    (tmp_path / "config.json").write_text(json.dumps({"site_cookies": {"medium.com": "sid=s; uid=u", "x.com": ""}}))
+    assert load_site_cookies(tmp_path) == {"medium.com": "sid=s; uid=u"}
+
+
+@pytest.mark.parametrize("content", [None, "{not json", '{"site_cookies": "sid=s"}', "[]"])
+def test_load_site_cookies_falls_back_to_none_rather_than_blocking_a_capture(tmp_path: Path, content):
+    if content is not None:
+        (tmp_path / "config.json").write_text(content)
+    assert load_site_cookies(tmp_path) == {}

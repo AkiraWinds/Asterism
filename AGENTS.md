@@ -40,10 +40,13 @@ A single `Provider` interface (`base.py`) with 4 implementations, selected by `c
   "provider": "claude",
   "api_key": null,
   "embeddings_api_key": "sk-...",
-  "embeddings_model": "text-embedding-3-small"
+  "embeddings_model": "text-embedding-3-small",
+  "site_cookies": { "medium.com": "sid=...; uid=..." }
 }
 ```
 `strategy` is `"cli"` or `"api-key"`; `provider` must match the strategy (see `CLI_PROVIDERS`/`API_KEY_PROVIDERS` in `config_repository.py`). `embeddings_api_key` is separate and always required for the knowledge graph feature — Anthropic has no embeddings endpoint and CLI providers can't embed at all, so embedding calls always go to OpenAI directly regardless of the chat/completion provider chosen above. `embeddings_model` is optional (defaults to `text-embedding-3-small`, see `config_repository.DEFAULT_EMBEDDINGS_MODEL`) — change it only on a library with no concepts yet: OpenAI's embedding models aren't dimension-/space-compatible with each other, so switching mid-graph desyncs `nearest_neighbors` similarity scoring against every embedding stored under the old model, and nothing currently re-embeds existing concepts on a config change.
+
+`site_cookies` is optional: the user's own login cookies for paywalled sites they subscribe to, sent by `fetch_page` only to the matching domain (and its subdomains), only over HTTPS, and looked up again on every redirect hop so a cookie never follows a redirect to another site (same reflex as "Host-Based Security Checks Must Survive Redirects" below).
 
 Keep provider-specific spawn/protocol details (e.g. Codex's `app-server --stdio` lifecycle) inside the provider layer — core app code calls the shared `Provider` interface, never `claude`/`codex` directly.
 
@@ -107,6 +110,10 @@ Because status is inferred this way, any writer that touches the `meta.json`/`or
 5. **NEVER** modify `meta.json` or `original.html`.
 
 **Why this matters**: some captures (e.g. a future browser-extension capture of a logged-in/JS-rendered page) can produce HTML that a server-side fetch can never reproduce. Overwriting original with re-fetched content destroys irreplaceable data.
+
+### Library dedup and paywall previews
+
+Adding a URL is deduped twice: on the raw link before fetching, then on the page's canonical URL after fetching and before extraction (two newsletter links to one article). A saved page that is only a paywall preview (`app/ingestion/completeness.py`: the schema.org `isAccessibleForFree: false` flag plus the article's own stated `wordCount`, Medium-scoped for now) is derived on read as `preview_only`, never stored, and never counts as a duplicate, so the full article can still be captured over it.
 
 ### The knowledge graph (`.index/graph.db`)
 

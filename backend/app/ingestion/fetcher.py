@@ -82,11 +82,26 @@ def _check_url_safe(url: httpx.URL) -> None:
     _check_ip_safe(hostname)
 
 
-def fetch_url(url: str) -> str:
-    return fetch_page(url)[0]
+def _cookie_for(url: httpx.URL, site_cookies: dict[str, str]) -> str | None:
+    """The user's own login cookie for this URL's site (config.json's
+    site_cookies, keyed by domain; a domain also covers its subdomains). Only
+    over HTTPS, and looked up per request, so a redirect to another site
+    never carries it along."""
+    if url.scheme != "https":
+        return None
+    host = (url.host or "").lower()
+    for domain, cookie in site_cookies.items():
+        domain = domain.lower().lstrip(".")
+        if host == domain or host.endswith("." + domain):
+            return cookie
+    return None
 
 
-def fetch_page(url: str) -> tuple[str, str]:
+def fetch_url(url: str, site_cookies: dict[str, str] | None = None) -> str:
+    return fetch_page(url, site_cookies)[0]
+
+
+def fetch_page(url: str, site_cookies: dict[str, str] | None = None) -> tuple[str, str]:
     """(html, final URL after redirects)."""
     next_url = httpx.URL(url)
     _check_url_safe(next_url)
@@ -103,7 +118,8 @@ def fetch_page(url: str) -> tuple[str, str]:
     try:
         with httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
             for _ in range(MAX_REDIRECTS + 1):
-                response = client.get(next_url, headers=headers)
+                cookie = _cookie_for(next_url, site_cookies or {})
+                response = client.get(next_url, headers={**headers, "Cookie": cookie} if cookie else headers)
 
                 if not response.has_redirect_location:
                     break

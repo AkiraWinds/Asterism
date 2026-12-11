@@ -24,6 +24,8 @@ from app.graph_store.store import (
     graph_db_path,
     init_db,
 )
+from app.ingestion.canonical import canonical_url
+from app.ingestion.completeness import is_paywall_preview
 from app.ingestion.extractor import ExtractionFailedError, extract_content
 from app.ingestion.tidy import tidy_content
 from app.ingestion.fetcher import (
@@ -31,7 +33,7 @@ from app.ingestion.fetcher import (
     FetchError,
     FetchTimeoutError,
     LoginRequiredError,
-    fetch_url,
+    fetch_page,
 )
 from app.ingestion.title import extract_title
 from app.providers.base import (
@@ -44,6 +46,7 @@ from app.providers.factory import build_provider
 from app.repositories.config_repository import (
     ConfigError,
     load_config,
+    load_site_cookies,
 )
 from app.repositories.source_repository import (
     append_conversation_turn,
@@ -55,6 +58,7 @@ from app.repositories.source_repository import (
     delete_source,
     find_duplicate_highlight,
     find_duplicate_source,
+    find_source_by_canonical_url,
     get_source,
     list_conversations,
     list_sources,
@@ -179,9 +183,9 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
     sequence below is atomic against a concurrent request for the same URL."""
     # Check before fetching, not after: this both avoids a wasted
     # fetch+extraction round-trip for a URL already in the library, and
-    # is the only guard against ingesting the exact same page twice —
-    # nothing else in this codebase deduplicates sources (see
-    # find_duplicate_source's docstring for the matching rule).
+    # is the first guard against ingesting the same page twice (see
+    # find_duplicate_source's docstring for the matching rule); the
+    # canonical-URL check after the fetch is the second.
     existing = find_duplicate_source(data_root, url=payload.url)
     if existing is not None:
         return SourceDetailResponse(
@@ -192,10 +196,10 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
         # Pre-fetched by a caller that already has the rendered page in hand (e.g. the
         # browser extension), so it can bypass server-side fetch entirely — this is how
         # login-walled/JS-rendered pages get captured without needing cookie replay.
-        html = payload.html
+        html, final_url = payload.html, payload.url
     else:
         try:
-            html = fetch_url(payload.url)
+            html, final_url = fetch_page(payload.url, load_site_cookies(data_root))
         except LoginRequiredError as exc:
             logger.warning("Ingestion login_required url=%s", payload.url)
             return _error_response(400, "login_required", str(exc))
@@ -208,6 +212,16 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
         except FetchError as exc:
             logger.warning("Ingestion fetch error url=%s type=%s", payload.url, type(exc).__name__)
             return _error_response(502, "error", str(exc))
+
+    # Two links to one article (a newsletter's short link and the full one, each with its
+    # own tracking query) pass the raw-URL check above, so check again on the page's
+    # canonical URL: after the fetch, before the expensive extraction.
+    existing = find_source_by_canonical_url(data_root, canonical_url(html, final_url))
+    if existing is not None:
+        return SourceDetailResponse(
+            id=existing.id, title=existing.title, created_at=existing.created_at, content=existing.content,
+            analysis=read_analysis(data_root, existing.id), read_at=existing.read_at, duplicate=True,
+        )
 
     title = extract_title(html, payload.url)
 
@@ -240,7 +254,8 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
         return _error_response(500, "storage", f"Failed to save source: {exc}")
     # A freshly ingested source has never been analyzed yet, so analysis is None.
     return SourceDetailResponse(
-        id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=None
+        id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=None,
+        preview_only=is_paywall_preview(html, content),
     )
 
 
@@ -311,7 +326,9 @@ def preview_triage_endpoint(payload: SourceCreateRequest):
 def list_sources_endpoint() -> list[SourceSummaryResponse]:
     records = list_sources(get_data_root())
     return [
-        SourceSummaryResponse(id=r.id, title=r.title, created_at=r.created_at, read_at=r.read_at) for r in records
+        SourceSummaryResponse(
+            id=r.id, title=r.title, created_at=r.created_at, read_at=r.read_at, preview_only=r.preview_only
+        ) for r in records
     ]
 
 
@@ -327,7 +344,7 @@ def get_source_endpoint(source_id: str) -> SourceDetailResponse:
     analysis = read_analysis(data_root, source_id)
     return SourceDetailResponse(
         id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=analysis,
-        read_at=record.read_at, source_url=record.source_url,
+        read_at=record.read_at, source_url=record.source_url, preview_only=record.preview_only,
     )
 
 

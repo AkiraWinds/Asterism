@@ -70,6 +70,8 @@ export interface SourceSummary {
   title: string;
   created_at: string;
   read_at: string | null;
+  /** Only a paywall preview of the article was saved (the backend's completeness check). */
+  preview_only: boolean;
 }
 
 export interface SourceDetail extends SourceSummary {

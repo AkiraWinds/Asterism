@@ -116,7 +116,7 @@ Radar can also read the newsletters you subscribe to. Each email is read by your
 
 Radar opens the label read-only and never marks mail as read. The first refresh looks back 1 day; later refreshes pick up from the last successful one, so a failed refresh (bad password, bad embeddings key) doesn't skip any mail. Each newsletter costs one provider call; they run several at a time, but a label that also catches shop or job-alert mail still spends a call on each of those.
 
-**Paywalls**: when an article can't be fetched, or the page extracts to less text than the excerpt (a subscriber teaser), Radar judges the item from its excerpt instead — the newsletter blurb or RSS summary — and says so in the item's reasoning. To read one of those, open it in your browser where you're logged in and save it with the browser extension below.
+**Paywalls**: when an article can't be fetched, or the page extracts to less text than the excerpt (a subscriber teaser), Radar judges the item from its excerpt instead — the newsletter blurb or RSS summary — and says so in the item's reasoning. To read one of those, set `site_cookies` (see Setup) or open it in your browser where you're logged in and save it with the browser extension below.
 
 ### Browser extension
 
@@ -192,6 +192,14 @@ or, for a direct API key instead of a CLI session:
 ```
 
 The knowledge graph's embedding step always calls OpenAI directly (Anthropic has no embeddings endpoint, and CLI providers can't embed at all) — set `"embeddings_api_key"` in the same `config.json` for that feature to work. `"embeddings_model"` is optional (defaults to `text-embedding-3-small`) — only change it before the graph has any concepts, since mixing embedding models mid-graph breaks similarity matching.
+
+**Paywalled sites you subscribe to** (optional): add your own login cookie per site, and every fetch (adding a link, Radar) sends it to that site and its subdomains, over HTTPS only and never across a redirect to another site:
+
+```json
+{ "site_cookies": { "medium.com": "sid=...; uid=..." } }
+```
+
+For Medium, copy the `sid` and `uid` cookie values from your browser while logged in to a member account (DevTools > Application > Cookies > `https://medium.com`). The cookie is your login session, as sensitive as a password; when it expires, copy it again. Publications on their own domain need their own entry. A Medium article saved as only the free preview is marked "Preview only" in the library; once the cookie is set, add the same link again to fetch the full article, then delete the preview copy.
 
 **Frontend** (Next.js, port 3000):
 
