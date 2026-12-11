@@ -24,6 +24,8 @@ class SourceSummaryResponse(BaseModel):
     title: str
     created_at: str
     read_at: str | None = None
+    # Only a paywall preview of the article was saved (app/ingestion/completeness.py).
+    preview_only: bool = False
 
 
 class SourcePreviewResponse(BaseModel):
@@ -49,6 +51,7 @@ class SourceDetailResponse(BaseModel):
     read_at: str | None = None
     # The page a URL capture came from (meta.json's source_url); None for pasted text.
     source_url: str | None = None
+    preview_only: bool = False
     # True when this response is an already-existing source returned in place
     # of creating a new one (see find_duplicate_source in create_source_endpoint),
     # not a freshly ingested source.

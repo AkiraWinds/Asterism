@@ -41,7 +41,7 @@ from app.radar_store.store import (
     update_feed_source,
     update_radar_item_status,
 )
-from app.repositories.config_repository import ConfigError, load_config, load_embeddings_api_key, load_embeddings_model
+from app.repositories.config_repository import ConfigError, load_config, load_embeddings_api_key, load_embeddings_model, load_site_cookies
 from app.repositories.source_repository import SourceRecord, create_source, create_source_from_url
 from app.schemas.radar import (
     BoostTopic,
@@ -206,7 +206,7 @@ def _add_to_library(data_root: Path, item: dict) -> SourceRecord:
     Transient failures (5xx, timeouts, network errors) still raise so the
     item stays retryable instead of being kept as a teaser for good."""
     try:
-        html = fetch_url(item["url"])
+        html = fetch_url(item["url"], load_site_cookies(data_root))
     except FetchRefusedError as exc:
         # Older rows may still hold a feed's HTML summary.
         excerpt = plain_text(item["summary"])

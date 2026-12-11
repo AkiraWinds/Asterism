@@ -31,7 +31,7 @@ from app.radar_store.store import (
     radar_db_path,
     update_feed_source_fetch_status,
 )
-from app.repositories.config_repository import DEFAULT_EMBEDDINGS_MODEL
+from app.repositories.config_repository import DEFAULT_EMBEDDINGS_MODEL, load_site_cookies
 from app.repositories.source_repository import list_source_urls
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def _article_text(item: dict, data_root: Path) -> tuple[str, bool, str]:
     persisted as rejected."""
     excerpt = item.get("summary", "").strip()
     try:
-        html, final_url = fetch_page(item["url"])
+        html, final_url = fetch_page(item["url"], load_site_cookies(data_root))
         text = extract_content(html, item["url"], data_root)
     except (ProviderMissingError, ProviderConfigError):
         raise
