@@ -237,3 +237,13 @@ def test_fetch_page_never_sends_a_site_cookie_over_plain_http(mock_getaddrinfo):
         fetch_page("http://medium.com/p/abc", {"medium.com": "sid=s"})
 
     assert _sent_cookies(mock_client) == [None]
+
+
+@patch("app.ingestion.fetcher.socket.getaddrinfo", return_value=PUBLIC_ADDR_INFO)
+def test_fetch_page_never_echoes_a_request_it_could_not_send(mock_getaddrinfo):
+    error = httpx.LocalProtocolError("Illegal header value b'sid=SECRET\\r\\n'")
+    with patch("app.ingestion.fetcher.httpx.Client", return_value=_mock_client(error)):
+        with pytest.raises(FetchError) as exc_info:
+            fetch_page("https://medium.com/p/abc", {"medium.com": "sid=SECRET"})
+
+    assert "SECRET" not in str(exc_info.value)

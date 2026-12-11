@@ -194,3 +194,15 @@ def test_load_site_cookies_falls_back_to_none_rather_than_blocking_a_capture(tmp
     if content is not None:
         (tmp_path / "config.json").write_text(content)
     assert load_site_cookies(tmp_path) == {}
+
+
+def test_load_site_cookies_strips_a_pasted_trailing_newline(tmp_path: Path):
+    (tmp_path / "config.json").write_text(json.dumps({"site_cookies": {"medium.com": "sid=s; uid=u\n"}}))
+    assert load_site_cookies(tmp_path) == {"medium.com": "sid=s; uid=u"}
+
+
+def test_load_site_cookies_drops_an_illegal_header_value_without_logging_it(tmp_path: Path, caplog):
+    (tmp_path / "config.json").write_text(json.dumps({"site_cookies": {"medium.com": "sid=sécret\nx"}}))
+    assert load_site_cookies(tmp_path) == {}
+    assert "medium.com" in caplog.text
+    assert "cret" not in caplog.text

@@ -199,7 +199,7 @@ The knowledge graph's embedding step always calls OpenAI directly (Anthropic has
 { "site_cookies": { "medium.com": "sid=...; uid=..." } }
 ```
 
-For Medium, copy the `sid` and `uid` cookie values from your browser while logged in to a member account (DevTools > Application > Cookies > `https://medium.com`). The cookie is your login session, as sensitive as a password; when it expires, copy it again. Publications on their own domain need their own entry. A Medium article saved as only the free preview is marked "Preview only" in the library; once the cookie is set, add the same link again to fetch the full article, then delete the preview copy.
+For Medium, copy the `sid` and `uid` cookie values from your browser while logged in to a member account (DevTools > Application > Cookies > `https://medium.com`). The cookie is your login session, as sensitive as a password; when it expires, copy it again. Publications on their own domain need their own entry. A Medium article saved as only the free preview is marked "Preview only" in the library; once the cookie is set, add the same link again to fetch the full article, then delete the preview copy. A page fetched with your cookie is the page as Medium renders it for your account, and it is kept as the source's original HTML and sent to your AI provider during extraction, so it may include your account details (e.g. your username).
 
 **Frontend** (Next.js, port 3000):
 

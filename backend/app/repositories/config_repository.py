@@ -1,8 +1,11 @@
 import json
+import logging
 import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 CLI_PROVIDERS = {"claude", "codex"}
 API_KEY_PROVIDERS = {"anthropic", "openai"}
@@ -167,7 +170,16 @@ def load_site_cookies(data_root: Path) -> dict[str, str]:
     cookies = data.get("site_cookies") if isinstance(data, dict) else None
     if not isinstance(cookies, dict):
         return {}
-    return {domain: value for domain, value in cookies.items() if isinstance(value, str) and value}
+    result = {}
+    for domain, value in cookies.items():
+        # Copying from DevTools often brings a trailing newline; an illegal header value would be
+        # echoed, cookie and all, in the HTTP library's error. Never log the value itself.
+        value = value.strip() if isinstance(value, str) else ""
+        if value and all(32 <= ord(c) < 127 for c in value):
+            result[domain] = value
+        elif value:
+            logger.warning("Ignoring site_cookies entry for %s: not a valid header value", domain)
+    return result
 
 
 FONT_SCALE_MIN = 0.85

@@ -130,6 +130,10 @@ def fetch_page(url: str, site_cookies: dict[str, str] | None = None) -> tuple[st
                 raise TooManyRedirectsError(f"Exceeded {MAX_REDIRECTS} redirects fetching {url}")
     except httpx.TimeoutException as exc:
         raise FetchTimeoutError(f"Request to {url} timed out after {TIMEOUT_SECONDS}s") from exc
+    except httpx.LocalProtocolError as exc:
+        # Raised for a request we couldn't send (e.g. an illegal header): its message can echo
+        # the headers, login cookie included, so it is never passed on.
+        raise FetchError(f"Failed to fetch {url}: the request could not be sent") from exc
     except httpx.RequestError as exc:
         raise FetchError(f"Failed to fetch {url}: {exc}") from exc
 

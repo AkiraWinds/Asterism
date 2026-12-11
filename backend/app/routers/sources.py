@@ -58,6 +58,7 @@ from app.repositories.source_repository import (
     delete_source,
     find_duplicate_highlight,
     find_duplicate_source,
+    SourceRecord,
     find_source_by_canonical_url,
     get_source,
     list_conversations,
@@ -164,10 +165,7 @@ def create_source_endpoint(payload: SourceCreateRequest):
     with _lock_for_dedup_key(data_root, _content_dedup_key(payload.content)):
         existing = find_duplicate_source(data_root, content=payload.content)
         if existing is not None:
-            return SourceDetailResponse(
-                id=existing.id, title=existing.title, created_at=existing.created_at, content=existing.content,
-                analysis=read_analysis(data_root, existing.id), read_at=existing.read_at, duplicate=True,
-            )
+            return _duplicate_response(data_root, existing)
 
         record = create_source(data_root, title=payload.title, content=payload.content)
         analyze_in_background(data_root, record.id)
@@ -175,6 +173,15 @@ def create_source_endpoint(payload: SourceCreateRequest):
             id=record.id, title=record.title, created_at=record.created_at, content=record.content, analysis=None,
             read_at=None,
         )
+
+
+def _duplicate_response(data_root: Path, existing: SourceRecord) -> SourceDetailResponse:
+    """An already-saved source returned in place of creating a new one."""
+    return SourceDetailResponse(
+        id=existing.id, title=existing.title, created_at=existing.created_at, content=existing.content,
+        analysis=read_analysis(data_root, existing.id), read_at=existing.read_at, source_url=existing.source_url,
+        preview_only=existing.preview_only, duplicate=True,
+    )
 
 
 def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> SourceDetailResponse | JSONResponse:
@@ -188,10 +195,7 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
     # canonical-URL check after the fetch is the second.
     existing = find_duplicate_source(data_root, url=payload.url)
     if existing is not None:
-        return SourceDetailResponse(
-            id=existing.id, title=existing.title, created_at=existing.created_at, content=existing.content,
-            analysis=read_analysis(data_root, existing.id), read_at=existing.read_at, duplicate=True,
-        )
+        return _duplicate_response(data_root, existing)
     if payload.html:
         # Pre-fetched by a caller that already has the rendered page in hand (e.g. the
         # browser extension), so it can bypass server-side fetch entirely — this is how
@@ -213,17 +217,16 @@ def _create_source_from_url(data_root: Path, payload: SourceCreateRequest) -> So
             logger.warning("Ingestion fetch error url=%s type=%s", payload.url, type(exc).__name__)
             return _error_response(502, "error", str(exc))
 
+    title = extract_title(html, payload.url)
+
     # Two links to one article (a newsletter's short link and the full one, each with its
     # own tracking query) pass the raw-URL check above, so check again on the page's
-    # canonical URL: after the fetch, before the expensive extraction.
-    existing = find_source_by_canonical_url(data_root, canonical_url(html, final_url))
+    # canonical URL: after the fetch, before the expensive extraction. The title must match
+    # too, or a login/consent wall that many articles redirect to (one shared canonical)
+    # would make each later article a "duplicate" of the first.
+    existing = find_source_by_canonical_url(data_root, canonical_url(html, final_url), title)
     if existing is not None:
-        return SourceDetailResponse(
-            id=existing.id, title=existing.title, created_at=existing.created_at, content=existing.content,
-            analysis=read_analysis(data_root, existing.id), read_at=existing.read_at, duplicate=True,
-        )
-
-    title = extract_title(html, payload.url)
+        return _duplicate_response(data_root, existing)
 
     try:
         content = extract_content(html, payload.url, data_root)
