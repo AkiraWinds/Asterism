@@ -21,6 +21,7 @@ from app.providers.base import Provider, ProviderError
 from app.providers.embeddings import embed_text
 from app.repositories.config_repository import DEFAULT_EMBEDDINGS_MODEL
 from app.search.brave import search_web
+from app.watchlist.prompts import build_definition_prompt
 
 # True cosine similarity (nearest_neighbors' true_similarity, NOT its
 # golden-boosted ranking score — see graph_store/store.py's nearest_neighbors)
@@ -79,9 +80,7 @@ def resolve_watchlist_entry(
             draft_definition = f"{top_description} (source: {results[0]['url']})"
 
     if draft_definition is None:
-        draft_definition = llm_provider.complete(
-            f"Give a concise 1-2 sentence definition of the term: {entry['term']}"
-        )
+        draft_definition = llm_provider.complete(build_definition_prompt(entry["term"]))
 
     update_watchlist_entry(
         db_path, entry_id, draft_matched_concept_id=None, draft_definition=draft_definition, updated_at=_now_iso(),

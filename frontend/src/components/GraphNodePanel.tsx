@@ -8,7 +8,7 @@
 // docs/superpowers/specs/2026-08-19-graph-wiki-panel-design.md for why
 // this is a deliberate scope boundary, not an oversight).
 
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -23,52 +23,9 @@ import {
   getWikiPageBySlug,
   WIKI_MIN_SOURCES,
 } from "@/lib/api";
+import { DirectWikiNodeView } from "./DirectWikiNodeView";
 import { ListRow, SectionLabel, Star } from "./ui";
-
-// Wiki body markdown (render_related_section / render_index in
-// backend/app/wiki/render.py) links to other wiki pages with a relative
-// "./{slug}.md"-style href — meaningful when browsing the raw files on
-// disk, but this app renders that same markdown inside a Next.js page, so
-// a plain <a> would try to navigate to a route that doesn't exist (404).
-// Extracts the slug so callers can intercept the click instead of letting
-// the browser navigate — returns null for any other href (e.g. the
-// "## Sources" section's /?source={id} deep links, which ARE a real,
-// working target and should navigate normally).
-function extractRelativeWikiSlug(href?: string): string | null {
-  if (!href) return null;
-  const match = href.match(/^\.?\/?([\w-]+)\.md$/);
-  return match ? match[1] : null;
-}
-
-// Shared `a` renderer for ReactMarkdown: relative wiki-page links call
-// `onWikiLinkClick` instead of navigating; everything else (the /?source=
-// deep links, or any external link) renders as a normal anchor.
-function makeWikiLinkComponents(onWikiLinkClick: (slug: string, term: string) => void) {
-  return {
-    a: ({ href, children }: { href?: string; children?: ReactNode }) => {
-      const slug = extractRelativeWikiSlug(href);
-      if (slug) {
-        return (
-          <a
-            href={href}
-            onClick={(e) => {
-              e.preventDefault();
-              onWikiLinkClick(slug, typeof children === "string" ? children : slug);
-            }}
-            className="cursor-pointer text-accent hover:underline"
-          >
-            {children}
-          </a>
-        );
-      }
-      return (
-        <a href={href} className="text-accent hover:underline">
-          {children}
-        </a>
-      );
-    },
-  };
-}
+import { makeWikiLinkComponents } from "./wikiLinks";
 
 // Client-side truncation threshold for the source-preview body (spec:
 // "truncated with a 'show more' toggle if long"). The backend never
@@ -182,7 +139,7 @@ export function GraphNodePanel({
   // racing — click one, then another before the first resolves — could
   // show the first one's content last if it resolves second; an acceptable
   // rare edge case here, same tradeoff DirectWikiNodeView's openLinkedPage
-  // below makes.
+  // makes.
   function openAspect(aspect: WikiPageAspect) {
     setAspectLoading(true);
     setAspectError(null);
@@ -424,105 +381,6 @@ export function GraphNodePanel({
               </ul>
             </div>
           )}
-        </>
-      )}
-    </div>
-  );
-}
-
-// Renders a wiki/aspect node that was clicked directly in the graph (rather
-// than reached via a concept's aspect list) — fetched by slug since a
-// directly-clicked node's id carries the slug, not a concept id. Mirrors the
-// fetch-by-slug pattern in openAspect above.
-function DirectWikiNodeView({ slug, term }: { slug: string; term: string }) {
-  const [page, setPage] = useState<WikiPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  // A "Related concepts" link inside this page's own body can point at yet
-  // another wiki page — swap it in here rather than trying to navigate, the
-  // same idea as GraphNodePanel's activeAspect above, just scoped locally
-  // since a directly-clicked wiki node has no separate "overview" to return
-  // to other than the page it originally loaded.
-  const [linkedPage, setLinkedPage] = useState<WikiPage | null>(null);
-  const [linkedLoading, setLinkedLoading] = useState(false);
-  const [linkedError, setLinkedError] = useState<string | null>(null);
-
-  // Keyed by slug at the call site, so a different page remounts with fresh state.
-  useEffect(() => {
-    let stale = false;
-    getWikiPageBySlug(slug)
-      .then((result) => {
-        if (!stale) setPage(result);
-      })
-      .catch((err) => {
-        if (!stale) setError(err instanceof Error ? err.message : "Failed to load wiki page");
-      })
-      .finally(() => {
-        if (!stale) setLoading(false);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [slug]);
-
-  // Deliberately ref-free (unlike openAspect above, which guards against a
-  // stale response with a ref): two related-link clicks racing here — click
-  // link A, then link B before A resolves — could show A's content last if
-  // it resolves after B. An acceptable rare edge case for this secondary,
-  // already-nested navigation path; not worth the extra state for.
-  function openLinkedPage(linkedSlug: string) {
-    setLinkedLoading(true);
-    setLinkedError(null);
-    getWikiPageBySlug(linkedSlug)
-      .then((result) => {
-        if (result === null) {
-          setLinkedError("That page is no longer available.");
-          setLinkedPage(null);
-          return;
-        }
-        setLinkedPage(result);
-      })
-      .catch((err) => {
-        setLinkedError(err instanceof Error ? err.message : "Failed to load page");
-        setLinkedPage(null);
-      })
-      .finally(() => setLinkedLoading(false));
-  }
-
-  if (loading) return <p className="font-serif italic text-muted-foreground">Loading…</p>;
-  if (error) return <p className="text-[0.8125rem] text-destructive/80">Couldn&apos;t load the wiki page: {error}</p>;
-  if (page === null) return <p className="font-serif italic text-muted-foreground">This wiki page is no longer available.</p>;
-
-  const shown = linkedPage ?? page;
-
-  return (
-    <div>
-      {linkedPage && (
-        <button
-          type="button"
-          onClick={() => {
-            setLinkedPage(null);
-            setLinkedError(null);
-          }}
-          className="mb-3 text-[0.8125rem] text-muted-foreground hover:text-foreground"
-        >
-          ← Back to {term}
-        </button>
-      )}
-      {linkedError && <p className="mb-3 text-[0.8125rem] text-destructive/80">{linkedError}</p>}
-      {linkedLoading ? (
-        <p className="font-serif italic text-muted-foreground">Loading…</p>
-      ) : (
-        <>
-          <h2 className="font-serif text-[1.5rem] font-medium leading-tight text-foreground">{shown.term}</h2>
-          {shown.updated_at && (
-            <p className="mt-1 text-[0.75rem] text-muted-foreground">Updated {shown.updated_at.slice(0, 10)}</p>
-          )}
-          <div className="prose prose-paper prose-chat max-w-none mt-4">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={makeWikiLinkComponents(openLinkedPage)}>
-              {shown.body}
-            </ReactMarkdown>
-          </div>
         </>
       )}
     </div>

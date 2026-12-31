@@ -11,7 +11,7 @@ class Highlight(BaseModel):
     source_quote: str
     note: str | None = None
     # Denormalized from the source's meta.json at creation time — safe to copy
-    # once since meta.json is immutable (CLAUDE.md's data model: written once
+    # once since meta.json is immutable (written once
     # at capture, never modified). Lets any consumer (concept graph view,
     # review queue) show "from: <title>, read full article" without a second
     # lookup back to the source directory.

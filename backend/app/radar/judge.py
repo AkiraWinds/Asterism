@@ -13,6 +13,7 @@ import re
 
 from app.constants import MAX_ATTEMPTS
 from app.providers.base import Provider, ProviderConfigError, ProviderError, ProviderMissingError
+from app.radar.prompts import build_judge_prompt
 
 
 class JudgeError(Exception):
@@ -22,33 +23,6 @@ class JudgeError(Exception):
 def _strip_markdown_fence(raw: str) -> str:
     match = re.match(r"^\s*```(?:json)?\s*\n(.*)\n\s*```\s*$", raw, re.DOTALL)
     return match.group(1) if match else raw
-
-
-def build_judge_prompt(article_text: str, source_name: str, interest_terms: list[str]) -> str:
-    terms = ", ".join(interest_terms) if interest_terms else "(no specific interests recorded yet)"
-    return f"""You are scoring one article as a candidate recommendation for a user's personal knowledge base.
-
-Source: {source_name}
-User's known interests: {terms}
-
-Article text:
-{article_text[:8000]}
-
-Score this article on two independent dimensions, each 0.0 to 1.0:
-
-1. relevance_score: how well this article matches the user's known interests above. 1.0 = directly on-topic, 0.0 = unrelated.
-
-2. quality_score: how substantive this article is, considering:
-   - depth and comprehensiveness of the treatment (not just length)
-   - originality (new research/analysis/argument vs. rehashing something well-covered elsewhere)
-   - evidence and rigor (backed by data/experiments/citations vs. pure opinion)
-   - signal-to-noise (dense and information-rich vs. padded or clickbait-structured)
-   - the source it's from, as context for what this publication typically produces (do not use source name alone as a shortcut — judge this article's actual content)
-   1.0 = deep, original, rigorous. 0.0 = thin, derivative, or promotional.
-
-Respond with JSON only, no markdown fence, no other text:
-{{"relevance_score": <float>, "quality_score": <float>, "reasoning": "<one sentence explaining both scores>"}}
-"""
 
 
 def parse_judge_response(raw: str) -> dict:
