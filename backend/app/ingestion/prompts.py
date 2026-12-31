@@ -4,7 +4,7 @@
 # given has no article to extract, instead of prose explaining why. Without this, a model's
 # refusal text ("I don't see an article body here...") reads exactly like any other successful
 # extraction — MIN_LENGTH-worthy prose — and gets silently persisted as the source's content
-# (caught live when _main_content_region's fix above still left an AI-fallback
+# (caught live when extractor._main_content_region's fix still left an AI-fallback
 # path that could see a genuinely content-free page). Checking for a fixed token the model
 # emits on purpose is a real signal; grepping its prose for refusal-sounding phrases across
 # providers/models would not be.

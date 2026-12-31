@@ -19,9 +19,9 @@ const eslintConfig = defineConfig([
         },
         {
           selector:
-            ":matches(Literal[value=/@container/][value=/@(min|max)-/], TemplateElement[value.raw=/@container/][value.raw=/@(min|max)-/])",
+            ":matches(Literal[value=/@container/][value=/@(min-|max-|\\[|(\\dx[sl]|x[sl]|sm|md|lg)\\b)/], TemplateElement[value.raw=/@container/][value.raw=/@(min-|max-|\\[|(\\dx[sl]|x[sl]|sm|md|lg)\\b)/])",
           message:
-            "A container variant (@min-…/@max-…) queries an ancestor, never the element that declares @container. Move it to a child.",
+            "A container variant (@md:, @min-…, @max-…) queries an ancestor, never the element that declares @container. Move it to a child.",
         },
       ],
     },
