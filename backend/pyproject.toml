@@ -18,6 +18,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "ruff>=0.17.8",
 ]
 
 [build-system]
@@ -26,3 +27,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
+
+# Lint only, never `ruff format`: it would rewrite over a hundred files.
+# The whitespace rules (E1-E3) are still in preview, so `preview` must stay on.
+[tool.ruff.lint]
+preview = true
+select = ["E1", "E2", "E3", "E9", "W", "F"]

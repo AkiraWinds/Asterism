@@ -1,4 +1,3 @@
-import pytest
 from app.ingestion.title import extract_title
 
 

@@ -6,8 +6,8 @@ the newsletter's own blurb as its summary — so the rest of the Radar pipeline
 (dedup, coarse filter, judge) treats them exactly like RSS entries, and the
 blurb is what gets judged when the article itself is paywalled.
 
-Story extraction is left to the model rather than link-scraping rules
-(AGENTS.md principle 5): newsletter layouts vary wildly, and telling a story
+Story extraction is left to the model rather than link-scraping rules:
+newsletter layouts vary wildly, and telling a story
 link from a sponsor, social or account link is a reading task.
 
 The label is opened read-only and messages fetched with BODY.PEEK, so Radar
@@ -31,6 +31,7 @@ from lxml import html as lxml_html
 from app.constants import MAX_ATTEMPTS
 from app.providers.base import Provider, ProviderConfigError, ProviderError, ProviderMissingError
 from app.radar.judge import _strip_markdown_fence
+from app.radar.prompts import build_newsletter_prompt
 from app.repositories.config_repository import load_gmail_credentials
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,6 @@ FIRST_RUN_LOOKBACK_DAYS = 1
 # subprocess or an API request); a handful at once cuts a refresh several
 # times over without tripping provider rate limits.
 EXTRACTION_WORKERS = 6
-MAX_EMAIL_CHARS = 30000
 # Fresh IMAP connections tried when one drops mid-fetch, waiting a little
 # longer before each retry; the timeout keeps a dead socket from hanging the
 # run instead of erroring.
@@ -95,25 +95,6 @@ def _email_to_text(msg: Message) -> str:
     return "\n".join(line.strip() for line in tree.text_content().splitlines() if line.strip())
 
 
-def build_extraction_prompt(newsletter_name: str, text: str) -> str:
-    return f"""You are reading one email newsletter ("{newsletter_name}") and listing the stories it recommends, so each can be judged as a reading recommendation.
-
-Newsletter text (links shown as [text](url)):
-{text[:MAX_EMAIL_CHARS]}
-
-List every distinct story, article, paper or post the newsletter links to as content worth reading.
-Leave out: sponsors and ads, job listings, referral or "share this" links, social media profiles, "view in browser", account/subscription/unsubscribe/preferences links, and links back to the newsletter's own homepage.
-
-For each story give:
-- title: the story's headline (as the newsletter names it, or a short faithful title if it doesn't)
-- url: the link exactly as it appears in the text
-- blurb: what the newsletter says about it, 1-3 sentences, in the newsletter's own words where possible
-
-Respond with JSON only, no markdown fence, no other text:
-{{"stories": [{{"title": "...", "url": "...", "blurb": "..."}}]}}
-"""
-
-
 def parse_extraction_response(raw: str) -> list[dict]:
     parsed = json.loads(_strip_markdown_fence(raw))
     stories = parsed.get("stories")
@@ -133,7 +114,7 @@ def parse_extraction_response(raw: str) -> list[dict]:
 
 
 def extract_stories(provider: Provider, newsletter_name: str, text: str) -> list[dict]:
-    prompt = build_extraction_prompt(newsletter_name, text)
+    prompt = build_newsletter_prompt(newsletter_name, text)
     last_error: Exception = ValueError("unknown error")
     for _ in range(MAX_ATTEMPTS):
         try:

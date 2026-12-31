@@ -78,6 +78,7 @@ def test_fetch_feed_items_wraps_body_in_bytesio_before_parsing(monkeypatch):
         captured["is_str"] = isinstance(data, str)
         # Return something with no usable entries, same as the real parse
         # result for this non-XML input, so fetch_feed_items still raises.
+
         class _Result:
             bozo = True
             bozo_exception = Exception("not valid feed XML")

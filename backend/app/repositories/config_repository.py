@@ -21,7 +21,7 @@ class AgentConfig:
     strategy: str
     provider: str
     # repr=False so logging/printing an AgentConfig (e.g. `logger.info("%s", config)`)
-    # can never leak the key by accident (SANYI.md's credential-handling invariant).
+    # can never leak the key by accident.
     api_key: str | None = field(default=None, repr=False)
 
 

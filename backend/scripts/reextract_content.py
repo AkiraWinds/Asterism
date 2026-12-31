@@ -4,7 +4,7 @@ Needed after any fix to app.ingestion.extract_content (e.g. the 2026-08-21 fix f
 trafilatura silently dropping tables/SVG diagrams): content.md was written once at
 capture time and is never touched again on its own, so already-captured sources keep
 the old, possibly-incomplete extraction until something re-runs extract_content and
-overwrites content.md. Per CLAUDE.md's file-system architecture, original.html is
+overwrites content.md. original.html is
 immutable and content.md is derived/regenerable, so this is a safe, one-directional
 rewrite — it never touches meta.json or original.html.
 

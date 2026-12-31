@@ -7,43 +7,12 @@ import trafilatura
 from lxml import etree
 from lxml import html as lxml_html
 
+from app.ingestion.prompts import EXTRACTION_PROMPT_TEMPLATE, NO_CONTENT_SENTINEL, PART_NOTE_TEMPLATE
 from app.providers.factory import build_provider
 from app.repositories.config_repository import load_config
 
 MIN_LENGTH = 500
 MAX_HTML_CHARS = 120_000
-
-# A literal sentinel the AI extractor is instructed to return verbatim when the HTML it was
-# given has no article to extract, instead of prose explaining why. Without this, a model's
-# refusal text ("I don't see an article body here...") reads exactly like any other successful
-# extraction — MIN_LENGTH-worthy prose — and gets silently persisted as the source's content
-# (see AGENTS.md: caught live when _main_content_region's fix above still left an AI-fallback
-# path that could see a genuinely content-free page). Checking for a fixed token the model
-# emits on purpose is a real signal; grepping its prose for refusal-sounding phrases across
-# providers/models would not be.
-NO_CONTENT_SENTINEL = "NO_CONTENT_FOUND"
-
-EXTRACTION_PROMPT_TEMPLATE = (
-    "Extract the main readable article content from the following HTML and return "
-    "it as clean Markdown. Preserve headings, paragraphs, images, and tables where "
-    "present. Preserve every inline hyperlink as Markdown link syntax "
-    "[text](url) using each anchor's href — do not drop links or flatten them to "
-    "plain text. Preserve every content <img> as Markdown image syntax ![alt](url) "
-    "using that img's actual src — never replace an image with a text description or "
-    "placeholder caption. Preserve every <table> as a Markdown pipe table with the "
-    "same rows/columns — never drop a table or summarize it as prose. Return only the "
-    f"Markdown, no commentary. If (and only if) this HTML has no article/content body to "
-    f"extract — e.g. it's only a header, navigation, or search UI — respond with exactly "
-    f"{NO_CONTENT_SENTINEL} and nothing else, rather than explaining why.\n\n{{part_note}}HTML:\n{{html}}"
-)
-
-# Added to the prompt when a long page is split across several calls, so the model treats its
-# slice as a continuation (no invented intro/summary) and reserves NO_CONTENT_SENTINEL for a
-# slice that is genuinely all chrome, e.g. a trailing footer.
-PART_NOTE_TEMPLATE = (
-    "This HTML is part {part} of {total} of one page, split in order at element boundaries. "
-    "Extract only this part, as a seamless continuation of the previous parts.\n\n"
-)
 
 
 class ExtractionFailedError(Exception):
@@ -51,6 +20,7 @@ class ExtractionFailedError(Exception):
     no article content — e.g. a capture taken before an SPA finished rendering. Callers should
     surface this as a real ingestion failure rather than persisting the sentinel/prose as
     content, which would otherwise dedupe every future re-capture attempt against garbage."""
+
 
 # trafilatura has two verified blind spots that silently drop real content while
 # still returning a "long enough" result, so the length check below can't catch them:

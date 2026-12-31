@@ -5,7 +5,6 @@ docs/superpowers/specs/2026-07-30-knowledge-graph-phase6b-design.md.
 """
 
 import uuid
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
 
