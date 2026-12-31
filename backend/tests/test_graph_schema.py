@@ -1,5 +1,5 @@
 # backend/tests/test_graph_schema.py
-from app.schemas.graph import ConceptNode, Edge, GraphResponse, HighlightProcessResult, ReviewQueueEntry, ReviewQueueResolveRequest, GraphNode, GraphEdge
+from app.schemas.graph import ConceptNode, Edge, GraphResponse, HighlightProcessResult, ReviewQueueResolveRequest, GraphNode, GraphEdge
 from app.schemas.highlight import Highlight
 
 

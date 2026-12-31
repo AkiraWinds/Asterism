@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.graph_store.store import graph_db_path, init_db, insert_concept, insert_watchlist_entry, get_watchlist_entry
+from app.graph_store.store import graph_db_path, init_db, insert_concept, insert_watchlist_entry
 from app.providers.base import Provider
 from app.watchlist.resolver import resolve_watchlist_entry
 
@@ -8,6 +8,7 @@ from app.watchlist.resolver import resolve_watchlist_entry
 class _StubProvider(Provider):
     def __init__(self, response: str):
         self._response = response
+
     def complete(self, prompt: str) -> str:
         return self._response
 

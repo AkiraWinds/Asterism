@@ -4,7 +4,6 @@ app.graph_store.store and app.concept_graph.pipeline. See
 docs/superpowers/specs/2026-07-31-wiki-compile-layer-design.md.
 """
 
-import json
 import logging
 import sqlite3
 from pathlib import Path

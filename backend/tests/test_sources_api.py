@@ -14,17 +14,17 @@ from app.graph_store.store import (
 )
 from app.ingestion.extractor import ExtractionFailedError
 from app.main import app
-from app.providers.base import ProviderError, ProviderTimeoutError
+from app.providers.base import ProviderTimeoutError
 from app.repositories.config_repository import ConfigError
 from app.wiki.store_reader import get_concept_provenance
 
 client = TestClient(app)
 
 
-
 def _patch_fetch(monkeypatch, fetch):
     """Stub the router's fetch with `fetch(url) -> html`, served from the URL asked for."""
     monkeypatch.setattr("app.routers.sources.fetch_page", lambda url, site_cookies=None: (fetch(url), url))
+
 
 def test_create_and_get_source(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASTERISM_DATA_ROOT", str(tmp_path))

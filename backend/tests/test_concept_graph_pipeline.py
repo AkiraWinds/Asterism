@@ -456,7 +456,6 @@ def test_process_highlight_handles_empty_extraction_as_no_op(tmp_path: Path):
 
 
 from app.concept_graph.pipeline import process_source_concepts
-from app.schemas.analysis import Concept
 
 
 def test_process_source_concepts_creates_new_concepts_with_no_neighbors(tmp_path: Path):

@@ -4,7 +4,7 @@ A local-first personal knowledge base built around a knowledge graph. `backend/`
 
 ## Check your work
 
-- Backend: `cd backend && uv sync --dev && uv run pytest` (one file: `uv run pytest tests/test_chat_api.py`)
+- Backend: `cd backend && uv sync --dev && uv run ruff check && uv run pytest` (one file: `uv run pytest tests/test_chat_api.py`)
 - Frontend: `cd frontend && npm ci && npm run lint && npx next typegen && npx tsc --noEmit && npm test`
 
 ## Working agreements

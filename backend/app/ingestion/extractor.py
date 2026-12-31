@@ -21,6 +21,7 @@ class ExtractionFailedError(Exception):
     surface this as a real ingestion failure rather than persisting the sentinel/prose as
     content, which would otherwise dedupe every future re-capture attempt against garbage."""
 
+
 # trafilatura has two verified blind spots that silently drop real content while
 # still returning a "long enough" result, so the length check below can't catch them:
 #   1. It discards any element whose class matches its generic embed/boilerplate

@@ -1,4 +1,3 @@
-import sqlite3
 from pathlib import Path
 
 from app.graph_store.store import graph_db_path, init_db, insert_edge, link_concept_highlight, link_concept_source

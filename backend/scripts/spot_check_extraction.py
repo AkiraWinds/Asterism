@@ -20,7 +20,7 @@ from app.analysis.prompts import build_digest_prompt
 from app.core.config import get_data_root
 from app.providers.factory import build_provider
 from app.repositories.config_repository import load_config
-from app.repositories.source_repository import list_sources, read_highlights, read_source_url
+from app.repositories.source_repository import list_sources, read_highlights
 
 
 def _read_content(data_root: Path, source_id: str) -> str | None:
@@ -67,7 +67,7 @@ def main() -> None:
         print(provider.complete(prompt))
         print()
 
-    print(f"=== Tier-2 (highlight extraction) spot check ===\n")
+    print("=== Tier-2 (highlight extraction) spot check ===\n")
     checked = 0
     for record in sources:
         history = read_highlights(data_root, record.id)
