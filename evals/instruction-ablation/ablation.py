@@ -157,9 +157,10 @@ def audit(rid):
     home = str(W / "runs" / rid)
     for line in (W / "runs" / rid / "transcript.jsonl").read_text().splitlines():
         try:
-            content = json.loads(line).get("message", {}).get("content")
+            message = json.loads(line).get("message")
         except ValueError:
             continue
+        content = message.get("content") if isinstance(message, dict) else None  # a denied tool call logs a plain string
         for c in content if isinstance(content, list) else []:
             if c.get("type") != "tool_use":
                 continue
